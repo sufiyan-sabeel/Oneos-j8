@@ -46,6 +46,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        // AGP 8 does not generate BuildConfig unless this is on. The app reads
+        // BuildConfig.VERSION_NAME and APPLICATION_ID in the report header.
+        buildConfig = true
+    }
+
     // The APK carries no native code, so it is architecture-independent and
     // runs on the J8's armeabi-v7a userspace as well as on arm64 phones.
     packaging {
