@@ -122,21 +122,23 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Assemble release
-        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') || inputs.build_release }}
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
         env:
-          ONEOS_KEYSTORE_FILE: ${{ env.RUNNER_TEMP }}/oneos.jks
+          KS_B64: ${{ secrets.ONEOS_KEYSTORE_BASE64 }}
+          ONEOS_KEYSTORE_FILE: ${{ runner.temp }}/oneos.jks
           ONEOS_KEYSTORE_PASSWORD: ${{ secrets.ONEOS_KEYSTORE_PASSWORD }}
           ONEOS_KEY_ALIAS: ${{ secrets.ONEOS_KEY_ALIAS }}
           ONEOS_KEY_PASSWORD: ${{ secrets.ONEOS_KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.ONEOS_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ONEOS_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/oneos.jks"
-            echo "release signing: configured keystore from repository secrets"
+          set -euo pipefail
+          if [ -n "${KS_B64:-}" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$ONEOS_KEYSTORE_FILE"
+            echo "release signing: using the keystore from repository secrets"
           else
-            # No keystore configured: the release APK is unsigned. Say so in the
-            # log rather than shipping a file whose provenance is unclear.
-            echo "release signing: NOT configured (ONEOS_KEYSTORE_BASE64 secret absent)"
-            unset ONEOS_KEYSTORE_FILE
+            # No keystore configured: the release APK stays unsigned. Say so in
+            # the log rather than shipping a file whose provenance is unclear.
+            echo "release signing: NOT configured (ONEOS_KEYSTORE_BASE64 absent)"
+            echo "ONEOS_KEYSTORE_FILE=" >> "$GITHUB_ENV"
           fi
           gradle :app:assembleRelease --no-daemon --stacktrace
 
@@ -162,6 +164,8 @@ jobs:
           for apk in dist/*.apk; do
             sh scripts/verify_apk.sh "$apk" "$BT"
           done
+          # The debug APK is the one that must be installable and signed.
+          test -f dist/${APK_BASENAME}-debug.apk
 
       - name: Checksums
         run: |

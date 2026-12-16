@@ -49,8 +49,15 @@ if [ -x "$APKSIGNER" ] || command -v "$APKSIGNER" > /dev/null 2>&1; then
         echo "$out" | grep -qi 'DN: CN=Android Debug' && \
             info "debug certificate: installable, but not suitable for distribution"
     else
-        bad "signature does not verify"
-        echo "$out" | sed 's/^/        /'
+        case "$(basename "$APK")" in
+            *unsigned*)
+                # Deliberately unsigned (no keystore configured). Reported, not
+                # hidden, and not treated as a build failure.
+                info "APK is unsigned by design (its name says so); not a distribution artifact" ;;
+            *)
+                bad "signature does not verify"
+                echo "$out" | sed 's/^/        /' ;;
+        esac
     fi
 else
     info "apksigner not found at $APKSIGNER: signature not checked"
