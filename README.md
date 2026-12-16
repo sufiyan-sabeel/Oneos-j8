@@ -1,4 +1,21 @@
-# OneOS → Galaxy J8 (SM-J810G): compatibility audit and port assessment
+# OneOS → Galaxy J8 (SM-J810G): compatibility audit, port assessment, and a diagnostic APK
+
+[![Build OneOS J8 Diagnostic APK](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build-j8-apk.yml/badge.svg)](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build-j8-apk.yml)
+[![Latest release](https://img.shields.io/github/v/release/sufiyan-sabeel/Oneos-j8?label=release)](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest)
+
+## Download
+
+**[OneOS-J8-Diagnostic-debug.apk](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/OneOS-J8-Diagnostic-debug.apk)** ·
+[SHA-256](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/SHA256SUMS.txt) ·
+[build report](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/BUILD_REPORT.md)
+
+A read-only device check. It is **not** OneOS and does not run, boot, download
+or simulate any guest system. Built by CI, signed, and installable on Android 10
+(`minSdk 29`). See `docs/APK_RELEASE_NOTES.md`.
+
+```sh
+adb install -r OneOS-J8-Diagnostic-debug.apk
+```
 
 This package is the Phase 1–10 output of the brief: an audit of the upstream
 OneOS runtime, a hardware and software audit of the Galaxy J8, a gap analysis,
