@@ -1,6 +1,20 @@
-# Final feasibility — independent Android guest runtime on the Galaxy J8
+# Final feasibility — a virtual Android on the Galaxy J8
 
-## The answer
+This document now covers **three** candidate runtimes, assessed in the order
+they were investigated:
+
+| Part | Candidate | Verdict |
+|---|---|---|
+| 1 | **OneOS** — port the existing container runtime | not portable (SDK 36/37, arm64 only) |
+| 2 | **An independent container runtime** built for this device | blocked by the kernel's single binder context |
+| 3 | **AndVM** — a shipping container runtime for ARM64 phones | **cannot be installed** (arm64 only) |
+
+The short version of all three is in §8. Parts 1–2 are unchanged from the
+earlier analysis; Part 3 is new.
+
+---
+
+## The answer (parts 1–2)
 
 **An independent Android guest runtime running beside One UI on the Galaxy J8 is
 not feasible.** The blocker is not OneOS, not the app, not memory, and not the
@@ -172,3 +186,112 @@ The honest recommendation is not "it can't be done". It is:
 
 No device modification was performed, attempted, or recommended without an
 explicit decision from you first.
+
+---
+
+# Part 3 — AndVM
+
+Audited 2026-12-16 against `AndVM-Dev/AndVM` and its published 0.0.11 BETA APK.
+Full detail: `ANDVM_SOURCE_AUDIT.md`, `J8_COMPATIBILITY.md`, `ANDVM_VS_ONEOS.md`,
+`BUILD_AND_DEPENDENCIES.md`.
+
+## 8.1 What AndVM is
+
+A real, shipping, **container-based** Android runtime for **ARM64 Android 10+**
+phones. The repository has no source — one 8-byte README — but the 181 MB APK is
+public and can be read, and it settles the architecture:
+
+- `libandvm_sc.so` (42 MB) does `unshare`, `setns`, `pivot_root` and mount
+  namespaces, against **EROFS** images (585 `erofs` strings);
+- `libandvm_guest_init.so` starts the guest's `zygote` → `system_server` and
+  references `/dev/binder`, `hwbinder`, `KernelSu`, `/system/bin/su`;
+- there is **no QEMU, KVM, crosvm or guest kernel** anywhere in the package;
+- graphics are gfxstream + ANGLE + ranchu composer, in process;
+- per-API shim libraries (`a10`, `a16`, HIDL packages for 29/30/a12/a13) let one
+  app host guests from Android 10 to 17.
+
+It is the same architectural family as OneOS — a container on the host kernel —
+executed with considerably more compatibility engineering.
+
+## 8.2 Can it run on the J8?
+
+**No. It cannot even be installed.**
+
+The APK declares `native-code: 'arm64-v8a'` and nothing else — 102 native
+libraries, no `armeabi-v7a`. The J8's `ro.product.cpu.abilist` is
+`armeabi-v7a,armeabi`. Android refuses such an install with
+`INSTALL_FAILED_NO_MATCHING_ABIS`.
+
+The project says the same thing independently: its site states the app "requires
+an Android 10 or later **ARM64** phone", and its own issue #27 — a user asking
+for 32-bit support — sits **open with no maintainer reply**.
+
+Note what does *not* block it: `minSdkVersion` is **29**, so the Android version
+is fine, and the APK ships Android 10 guest encoders, so an Android 10 guest is a
+supported target. AndVM is the only candidate of the three that would have run
+this phone's own Android version as a guest. It fails on the CPU architecture
+alone — the one thing that cannot be shimmed from outside the app.
+
+## 8.3 Can a legitimate APK be built in GitHub Actions?
+
+**No**, for two independent reasons:
+
+1. **No source.** One commit, one README, no build system. There is nothing to
+   build. A workflow would have no input.
+2. **No license.** Neither `AndVM-Dev/AndVM` nor `AndVM-Dev/ROM` declares one, so
+   all rights are reserved by default. Re-hosting, repackaging or re-signing the
+   official APK is redistribution without a grant — not a build, and not
+   permitted.
+
+What *is* legitimate, and already working in this repository: building our own
+diagnostic APK in CI (`build-j8-apk.yml`), and verifying any APK you supply with
+`scripts/verify_apk.sh`. That script reports the exact facts that decide
+AndVM's compatibility — package, `minSdk`, `targetSdk`, ABI set — for any file
+you point it at.
+
+## 8.4 The one thing worth taking from AndVM
+
+Not code — nothing may be copied from it. The **idea**: a compatibility layer of
+per-API shims (`a10`, `a16`, HIDL packages per API level) is how you host a guest
+whose Android version differs from the host's. OneOS refuses that situation
+outright (host SDK must equal guest SDK); AndVM engineers around it. For any
+future 32-bit work on this phone, that is the pattern to study, and
+`ANDVM_VS_ONEOS.md` §6 lists the rest.
+
+---
+
+# 9. All three, in one table
+
+| | OneOS | Independent container | AndVM |
+|---|---|---|---|
+| Ships source | yes, licensed | n/a (would be ours) | **no, unlicensed** |
+| `minSdk` | 31 | — | **29** |
+| Installs on the J8 | no | — | **no** (`NO_MATCHING_ABIS`) |
+| Host ABI needed | arm64 | arm64 | arm64 |
+| Guest Android 10 | no | would need building | **yes** |
+| Root on host | required | required | **not required** |
+| Binder context on kernel 3.18 | one | one | one |
+| Can run a guest on the J8 | **no** | **no** | **no** |
+| Buildable in CI | yes (upstream) | n/a | **no** |
+
+Three projects, three different first walls, one shared root cause: **this phone
+has a 32-bit Android userspace and a 2015 kernel**, and every container design
+in this space assumes a 64-bit userspace and a kernel with more than one binder
+context.
+
+# 10. What is still true, and what to do
+
+1. **No container runtime — OneOS, AndVM, or one we write — can run on this
+   phone as it stands.** Not for lack of effort; for lack of a 64-bit userspace
+   and a second binder context.
+2. **A second Android is still possible**, as a flashed `arm32_binder64` Android
+   10 image. That is the only path with a working artifact behind it
+   (`ANDROID_GUEST_COMPATIBILITY.md` §2).
+3. **You can measure all of this on the phone today**, with the diagnostic APK
+   this repository builds: `minSdk 29`, read-only, no root, no permissions.
+4. **The CI pipeline works and is reproducible.** It builds, signs, verifies and
+   publishes our APK with checksums, and it refuses to pretend an unsigned file
+   is signed.
+
+Nothing in this audit modified the phone, and no compatibility was claimed
+without a check behind it. Where a check needs the device, it says so.

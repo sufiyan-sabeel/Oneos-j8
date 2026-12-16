@@ -56,6 +56,15 @@ not, and no physical-device test was performed because no device was attached.
 | `docs/ROOT_REQUIREMENTS.md` | What root buys, what it does not, and the risk on this specific phone |
 | `docs/FINAL_FEASIBILITY.md` | The recommendation, the corrected claim, and the step-by-step path |
 
+### Part 3 — AndVM audit
+
+| File | What it answers |
+|---|---|
+| `docs/ANDVM_SOURCE_AUDIT.md` | What is actually in the AndVM repository (nothing) and what its 181 MB APK proves about its architecture |
+| `docs/J8_COMPATIBILITY.md` | Why AndVM cannot be installed on the J8, and what would still block it if it could |
+| `docs/ANDVM_VS_ONEOS.md` | Container vs container: how the two designs differ, and what is worth learning from each |
+| `docs/BUILD_AND_DEPENDENCIES.md` | Why no AndVM APK can be built in CI — no source, and no license |
+
 ### The Android app
 
 | File | What it answers |
@@ -70,6 +79,7 @@ not, and no physical-device test was performed because no device was attached.
 |---|---|
 | `devices/samsung/j8/` | The device profile, probe, native check, tests |
 | `tools/j8_gates.py` | Executable gate table |
+| `tools/apk_vs_j8.py` | Would this APK install on the J8? (the rule that rejects arm64-only packages) |
 | `tools/mem_budget.py` | Executable memory model |
 
 ## Run it
@@ -81,6 +91,7 @@ gradle :app:assembleDebug
 sh devices/samsung/j8/verify.sh          # all host-side checks, no phone needed
 python3 tools/j8_gates.py                # the gate table and the verdict
 python3 tools/mem_budget.py              # the memory model
+python3 tools/apk_vs_j8.py app-debug.apk # would this APK install on the J8?
 
 # on the phone, unrooted and read-only:
 adb shell sh devices/samsung/j8/probes/j8_probe.sh > j8-probe.txt

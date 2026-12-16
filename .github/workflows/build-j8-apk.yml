@@ -181,6 +181,11 @@ jobs:
           # The debug APK is the one that must be installable and signed.
           test -f dist/${APK_BASENAME}-debug.apk
 
+      # The same rule that stops AndVM (arm64-only) from installing on this
+      # phone must pass for our APK. See docs/J8_COMPATIBILITY.md.
+      - name: Check the APK against the J8's ABI rules
+        run: python3 tools/apk_vs_j8.py dist/*.apk
+
       - name: Checksums
         run: |
           set -euo pipefail
