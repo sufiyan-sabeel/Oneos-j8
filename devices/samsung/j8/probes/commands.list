@@ -1,0 +1,102 @@
+# Galaxy J8 (SM-J810G) probe list, in the OneOS probe grammar.
+#
+# Grammar (OneOS ProbeCommandList; anything else is refused):
+#   #== <group title>
+#   #: <description of the next entry>
+#   run   <id> <timeout s> <output file>   '<command>'
+#   files <id> <timeout s> <output folder> '<command>'
+#
+# Every entry below only reads. Nothing writes a file, sets a property or a
+# setting, starts or stops a service, mounts anything, or writes to /sys or
+# /proc. Commands use double quotes only.
+#
+# Feed this list to OneOS's own read-only runner if you ever have root:
+#   su -c "sh probe.sh commands.list"
+
+#== Build and identity
+
+#: Model, codename, build, Android version, One UI version.
+run build.key 15 props/key.txt '
+for p in ro.build.fingerprint ro.build.id ro.build.display.id ro.build.version.release \
+    ro.build.version.sdk ro.build.version.oneui ro.build.version.security_patch ro.build.type \
+    ro.product.brand ro.product.manufacturer ro.product.model ro.product.device \
+    ro.product.name ro.board.platform ro.soc.manufacturer ro.soc.model ro.hardware \
+    ro.product.first_api_level ro.treble.enabled ro.vndk.version ro.vendor.api_level \
+    ro.board.api_level ro.vendor.build.version.sdk ro.boot.flash.locked ro.boot.verifiedbootstate \
+    ro.boot.vbmeta.device_state; do printf "%s=%s\n" "$p" "$(getprop $p)"; done'
+
+#: Every property, for the record.
+run build.getprop 30 props/getprop.txt 'getprop'
+
+#== ABI and bitness
+
+#: The four properties that decide whether a 64-bit guest can run here.
+run abi.key 10 props/abi.txt '
+for p in ro.product.cpu.abi ro.product.cpu.abilist ro.product.cpu.abilist64 \
+    ro.product.cpu.abilist32; do printf "%s=%s\n" "$p" "$(getprop $p)"; done'
+
+#: Which of the 64-bit binaries and library directories exist.
+run abi.paths 15 props/abi_paths.txt '
+for p in /system/lib64 /system/lib /system/bin/app_process64 /system/bin/app_process32 \
+    /system/bin/dex2oat64 /system/bin/dex2oat /vendor/lib64 /vendor/lib; do \
+    if [ -e "$p" ]; then echo "yes $p"; else echo "no  $p"; fi; done'
+
+#: uname and the kernel banner.
+run kernel.uname 10 kernel/uname.txt 'uname -a; cat /proc/version'
+
+#== Kernel and namespaces
+
+#: Binder devices and binderfs.
+run kernel.binder 10 kernel/binder.txt '
+for p in /dev/binder /dev/hwbinder /dev/vndbinder /dev/binderfs /sys/fs/bpf \
+    /proc/self/ns/mnt /proc/config.gz; do \
+    if [ -e "$p" ]; then echo "yes $p"; else echo "no  $p"; fi; done'
+
+#== SELinux
+
+#: Enforcing or permissive, and the label of the two directories staging touches.
+run selinux.status 10 selinux/status.txt 'getenforce; ls -Zd /system /data /vendor 2>&1'
+
+#== Memory and storage
+
+#: RAM, and free space on /data against the 11 GiB OneOS gate.
+run mem.info 10 mem/info.txt '
+awk "/^MemTotal:|^MemAvailable:|^SwapTotal:/ {print}" /proc/meminfo; df -k /data /cache'
+
+#: Thermal zones, because a 4 GB phone will throttle during a guest boot.
+run mem.thermal 10 mem/thermal.txt '
+for z in /sys/class/thermal/thermal_zone*/temp; do \
+    [ -r "$z" ] && printf "%s %s\n" "$z" "$(cat $z)"; done'
+
+#== Vendor and services
+
+#: The vendor interface surface the guest would have to share.
+run vendor.services 20 vendor/services.txt 'service list'
+
+#: VINTF manifests and the compatibility matrices the guest would need to match.
+run vendor.vintf 15 vendor/vintf.txt '
+ls /vendor/etc/vintf 2>&1; ls /vendor/etc/vintf/manifest 2>&1'
+
+#: HALs declared by the vendor.
+run vendor.hal 20 vendor/hal.txt 'lshal 2>/dev/null || echo "lshal not available"'
+
+#== Root
+
+#: Whether any root manager is present. Read-only: it looks, it does not run su.
+run root.status 15 root/status.txt '
+for p in /data/adb/magisk /data/adb/ksu /data/adb/ap /data/adb/ksu/bin/busybox \
+    /data/adb/magisk/busybox /data/adb/ksud /data/adb/apd; do \
+    if [ -e "$p" ]; then echo "yes $p"; else echo "no  $p"; fi; done; id'
+
+#== Installed apps and packages
+
+#: Package count and the packages that matter for the Samsung bridges.
+run apps.list 30 apps/list.txt 'pm list packages'
+
+#: The Samsung-specific packages guest_prepare.sh copies from the host.
+run apps.samsung 20 apps/samsung.txt 'pm list packages | grep -i "sec\|samsung\|oneconnect"'
+
+#== Displays
+
+#: Panel geometry, used for the bar form factor decision.
+run display.info 20 display/info.txt 'dumpsys display 2>/dev/null | grep -m 20 "DisplayDeviceInfo"'

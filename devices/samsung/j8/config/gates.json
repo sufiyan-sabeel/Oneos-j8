@@ -1,0 +1,212 @@
+{
+  "schema": "oneos.j8.gates/1",
+  "device": "samsung-j8",
+  "generatedBy": "tools/j8_gates.py",
+  "note": "Transcription of the OneOS host gates. Regenerate after any upstream change to the cited file:line.",
+  "gates": [
+    {
+      "id": "host_sdk",
+      "area": "Host Android SDK",
+      "requirement": "host ro.build.version.sdk must equal the guest image SDK (36 or 37)",
+      "upstreamSource": "app-android/app/src/full/assets/root/oneos_root.sh:140,1912-1913",
+      "severity": "fatal",
+      "fixableBy": "redesign",
+      "j8": {
+        "value": 29,
+        "verdict": "BLOCK",
+        "reason": "upstream stages only SDK 36/37 images; host is 29"
+      }
+    },
+    {
+      "id": "app_minsdk",
+      "area": "OneOS app install floor",
+      "requirement": "minSdk 31 (Android 12)",
+      "upstreamSource": "app-android/app/build.gradle.kts:514",
+      "severity": "fatal",
+      "fixableBy": "patch",
+      "j8": {
+        "value": 29,
+        "verdict": "BLOCK",
+        "reason": "minSdk 31 > host API 29: the APK cannot install"
+      }
+    },
+    {
+      "id": "host_bits",
+      "area": "Host userspace bitness",
+      "requirement": "64-bit userspace with /system/lib64; no 32-bit guest zygote is ever started",
+      "upstreamSource": "docs/app/compat-safety-logs.md 1.7; switcher/assets/guest_props.sh:2327",
+      "severity": "fatal",
+      "fixableBy": "redesign",
+      "j8": {
+        "value": 32,
+        "verdict": "BLOCK",
+        "reason": "32-bit userspace; OneOS never starts a 32-bit guest zygote"
+      }
+    },
+    {
+      "id": "system_lib64",
+      "area": "Host /system/lib64 present",
+      "requirement": "guest_prepare.sh binds host lib64 libraries into the guest",
+      "upstreamSource": "switcher/assets/guest_prepare.sh:746-780,1071",
+      "severity": "fatal",
+      "fixableBy": "redesign",
+      "j8": {
+        "value": false,
+        "verdict": "BLOCK",
+        "reason": "no /system/lib64: the guest staging cannot bind host libraries"
+      }
+    },
+    {
+      "id": "app_process64",
+      "area": "Host app_process64 present",
+      "requirement": "zygote_exec execs app_process64",
+      "upstreamSource": "switcher/native/zygote_launcher.c",
+      "severity": "fatal",
+      "fixableBy": "redesign",
+      "j8": {
+        "value": false,
+        "verdict": "BLOCK",
+        "reason": "zygote_exec has nothing to exec"
+      }
+    },
+    {
+      "id": "guest_arm64",
+      "area": "Guest image ABI",
+      "requirement": "guest must carry arm64-v8a",
+      "upstreamSource": "docs/app/compat-safety-logs.md 1.7",
+      "severity": "fatal",
+      "fixableBy": "redesign",
+      "j8": {
+        "value": "(empty)",
+        "verdict": "BLOCK",
+        "reason": "host has no arm64 ABI, and no arm64 guest can run on a 32-bit userspace"
+      }
+    },
+    {
+      "id": "guest_image",
+      "area": "Guest image available for this SDK",
+      "requirement": "a staged ext4 image family exists for the host SDK",
+      "upstreamSource": "docs/app/compat-safety-logs.md 1.6; oneos_root.sh:140",
+      "severity": "fatal",
+      "fixableBy": "redesign",
+      "j8": {
+        "value": 0,
+        "verdict": "BLOCK",
+        "reason": "no guest image family exists for API 29"
+      }
+    },
+    {
+      "id": "installd_abi",
+      "area": "installd ABI",
+      "requirement": "host IInstalld table must be derivable and match the patcher's ALLOWED set (built for 36/37)",
+      "upstreamSource": "docs/app/compat-safety-logs.md 1.5",
+      "severity": "fatal",
+      "fixableBy": "patch",
+      "j8": {
+        "value": 29,
+        "verdict": "BLOCK",
+        "reason": "API 29 IInstalld differs; no ALLOWED set exists"
+      }
+    },
+    {
+      "id": "free_data",
+      "area": "Free space on /data",
+      "requirement": ">= 11811160064 bytes (11 GiB)",
+      "upstreamSource": "app-android/app/src/full/assets/root/oneos_root.sh:1953",
+      "severity": "risk",
+      "fixableBy": "setup",
+      "j8": {
+        "value": null,
+        "verdict": "UNKNOWN",
+        "reason": "not measured: run the probe"
+      }
+    },
+    {
+      "id": "ram",
+      "area": "Memory",
+      "requirement": "guest system_server + zygote + apps; upstream strips preload below 8 GB",
+      "upstreamSource": "switcher/assets/guest_prepare.sh:5127-5154",
+      "severity": "risk",
+      "fixableBy": "setup",
+      "j8": {
+        "value": 4,
+        "verdict": "WARN",
+        "reason": "4 GB is below the 8 GB the upstream preload tuning assumes"
+      }
+    },
+    {
+      "id": "root",
+      "area": "Root manager",
+      "requirement": "KernelSU/Magisk/APatch with busybox and resetprop",
+      "upstreamSource": "docs/app/compat-safety-logs.md 1.4; oneos_root.sh:1962-1966",
+      "severity": "risk",
+      "fixableBy": "setup",
+      "j8": {
+        "value": "none",
+        "verdict": "BLOCK",
+        "reason": "no root manager: every switching path refuses"
+      }
+    },
+    {
+      "id": "cpu_features",
+      "area": "CPU features",
+      "requirement": "ColorOS images need SVE2 and SME",
+      "upstreamSource": "app-android/core/model/src/main/kotlin/com/fahadali/oneos/core/model/Cpu.kt:155",
+      "severity": "risk",
+      "fixableBy": "setup",
+      "j8": {
+        "value": "none",
+        "verdict": "WARN",
+        "reason": "ColorOS images need SVE2+SME; other image families do not"
+      }
+    },
+    {
+      "id": "kernel_features",
+      "area": "Kernel features",
+      "requirement": "pivot_root, mount namespaces, loop ext4, permissive SELinux (binderfs optional)",
+      "upstreamSource": "switcher/assets/guest_start.sh:14; guest_prepare.sh:430-432",
+      "severity": "fatal",
+      "fixableBy": "setup",
+      "j8": {
+        "value": "ok",
+        "verdict": "OK",
+        "reason": "all required kernel features present"
+      }
+    }
+  ],
+  "summary": {
+    "counts": {
+      "BLOCK": 9,
+      "WARN": 2,
+      "OK": 1,
+      "UNKNOWN": 1
+    },
+    "verdict": "NOT PORTABLE",
+    "blockers": [
+      "host_sdk",
+      "app_minsdk",
+      "host_bits",
+      "system_lib64",
+      "app_process64",
+      "guest_arm64",
+      "guest_image",
+      "installd_abi",
+      "root"
+    ],
+    "structural": [
+      "host_sdk",
+      "host_bits",
+      "system_lib64",
+      "app_process64",
+      "guest_arm64",
+      "guest_image"
+    ],
+    "patchable": [
+      "app_minsdk",
+      "installd_abi"
+    ],
+    "setup": [
+      "root"
+    ]
+  }
+}

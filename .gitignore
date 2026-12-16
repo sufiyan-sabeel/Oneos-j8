@@ -1,0 +1,23 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Python
+__pycache__/
+*.pyc
+
+# Artifacts
+dist/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# OS
+.DS_Store

@@ -1,0 +1,101 @@
+# Building the diagnostic APK
+
+## What gets built
+
+One artifact: **`OneOS-J8-Diagnostic-debug.apk`** — a read-only device
+diagnostic for the Galaxy J8 (SM-J810G). It is not a runtime and it contains no
+OneOS code. See `APK_RELEASE_NOTES.md` for the full statement of what it does.
+
+## Why there is an Android module at all
+
+The rest of this repository is documentation, a device profile, a shell probe and
+Python tooling — there was no Android application module. Rather than fabricate a
+build of an app that did not exist, the diagnostic module in `app/` was written
+for this repository, and it implements the same 14 gates as
+`tools/j8_gates.py`. `scripts/check_gate_parity.py` fails CI if the two ever
+disagree about which gates exist.
+
+## Toolchain
+
+| Component | Version | Why |
+|---|---|---|
+| JDK | 21 (Temurin) | upstream OneOS builds on JDK 21; the module emits Java 17 bytecode |
+| Gradle | 8.7 | AGP 8.5.2 requires 8.7+; pinned in the workflow |
+| AGP | 8.5.2 | pinned in the root `build.gradle.kts` |
+| compileSdk | 34 | current stable platform on the runners |
+| build-tools | 34.0.0 | matches compileSdk |
+| minSdk | **29** | Android 10 — the app must install on the device it diagnoses |
+| targetSdk | 34 | modern behaviour defaults; does not affect installability |
+| NDK | **not used** | the module ships no native code |
+
+No NDK because there is nothing to compile natively. A diagnostic that only reads
+framework and `/proc` values does not need one, and installing it would add
+minutes to every run for no artifact.
+
+### No Gradle wrapper
+
+There is no `gradlew` in this repository. The wrapper JAR is a binary, and this
+environment had no JVM with enough memory to generate one (`gradle wrapper`
+needs a working daemon; the sandbox has a 1.6 GB limit). Committing a JAR fetched
+from elsewhere would be an unverified binary in the build path.
+
+Instead the workflow pins Gradle **by version** through
+`gradle/actions/setup-gradle`, which is reproducible and needs no committed
+binary. If you want a wrapper, generate one on any machine with a normal JVM:
+
+```sh
+gradle wrapper --gradle-version 8.7 --distribution-type bin
+```
+
+and commit the four files it produces.
+
+## Building locally
+
+```sh
+export ANDROID_HOME=$HOME/Android/Sdk
+export JAVA_HOME=/path/to/jdk-21
+sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+gradle :app:assembleDebug
+# -> app/build/outputs/apk/debug/app-debug.apk
+```
+
+Then verify it:
+
+```sh
+sh scripts/verify_apk.sh app/build/outputs/apk/debug/app-debug.apk \
+   "$ANDROID_HOME/build-tools/34.0.0"
+```
+
+## In CI
+
+`.github/workflows/build-j8-apk.yml` runs four jobs:
+
+| Job | What it does |
+|---|---|
+| `verify` | gate evaluation, memory model, gate parity, profile tests, host checks — no Android toolchain needed |
+| `build` | JDK 21, SDK, Gradle 8.7, `assembleDebug` (+ `assembleRelease`), renames, `scripts/verify_apk.sh`, SHA-256, build report, uploads artifacts |
+| `install-test` | boots an **API 29** emulator, installs the APK, launches it, and fails if the process is not running |
+| `release` | on a `v*` tag only: publishes a GitHub Release with the APKs, checksums and build report |
+
+The install test is the part that answers "does it install on Android 10". It is
+an emulator, not a J8, and the report says so.
+
+## Signing
+
+- **Debug**: signed automatically with the standard Android debug key. Verifiable
+  and installable; not for distribution.
+- **Release**: signed only if the repository defines
+  `ONEOS_KEYSTORE_BASE64`, `ONEOS_KEYSTORE_PASSWORD`, `ONEOS_KEY_ALIAS` and
+  `ONEOS_KEY_PASSWORD`. Without them the release APK is published as
+  `-unsigned` rather than being silently mislabelled.
+- No keystore or secret is committed. `.gitignore` excludes `*.jks` and
+  `*.keystore`.
+
+## Reproducibility
+
+- Gradle, AGP, compileSdk and build-tools are all pinned.
+- The module has **zero** third-party dependencies, so there is no dependency
+  resolution to drift.
+- `sha256sum` is published for every artifact.
+- Debug APKs are not byte-reproducible (the debug key and timestamps vary), which
+  is why the checksum is published per build rather than claimed as stable.
