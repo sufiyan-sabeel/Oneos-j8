@@ -99,3 +99,26 @@ an emulator, not a J8, and the report says so.
 - `sha256sum` is published for every artifact.
 - Debug APKs are not byte-reproducible (the debug key and timestamps vary), which
   is why the checksum is published per build rather than claimed as stable.
+
+## Building without Gradle (fallback)
+
+`scripts/build_apk_nogradle.sh` performs the same steps AGP would — aapt2
+compile/link, javac, d8, zipalign, apksigner — for machines where the Gradle
+daemon cannot start (a ~1.5 GB memory limit is enough to kill it). It is how the
+APK in this repository's release notes was first produced and checked locally.
+
+```sh
+ANDROID_HOME=/path/to/sdk sh scripts/build_apk_nogradle.sh
+sh scripts/verify_apk.sh dist-nogradle/OneOS-J8-Diagnostic-debug.apk \
+   "$ANDROID_HOME/build-tools/34.0.0"
+```
+
+CI does not use it: Gradle is the supported path there, and AGP also produces the
+R8-processed release variant. Keep the two in sync if you change
+`applicationId`, `minSdk`, `targetSdk` or the version.
+
+One code-level note that came out of this: `Gate.Verdict` is a set of static
+instances rather than an `enum`, because build-tools 34's d8 (8.2.2) fails with an
+internal `NullPointerException` on the enum when several classes are compiled
+together. The Gradle path would have accepted the enum, but the simpler type is
+also the more portable one.

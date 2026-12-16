@@ -291,16 +291,16 @@ public class MainActivity extends Activity {
     }
 
     private int colorFor(Gate.Verdict v) {
-        switch (v) {
-            case PASS:
-                return PASS;
-            case WARN:
-                return WARN;
-            case BLOCK:
-                return BLOCK;
-            default:
-                return UNKNOWN;
+        if (v == Gate.Verdict.PASS) {
+            return PASS;
         }
+        if (v == Gate.Verdict.WARN) {
+            return WARN;
+        }
+        if (v == Gate.Verdict.BLOCK) {
+            return BLOCK;
+        }
+        return UNKNOWN;
     }
 
     private int colorForVerdict(String verdict) {

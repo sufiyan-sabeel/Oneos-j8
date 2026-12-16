@@ -7,19 +7,31 @@ package com.oneos.j8.diagnostic;
  * exactly; {@code scripts/check_gate_parity.py} fails the build if they drift.
  * Gates with ids not in that file are declared as extras in that script and are
  * findings from the independent-runtime research, not OneOS requirements.
+ *
+ * <p>{@link Verdict} is a set of static instances rather than an enum: the enum
+ * form trips an internal error in the build-tools 34 d8 when several classes are
+ * compiled together, and a four-value type gains nothing from being an enum.
  */
 public final class Gate {
 
-    public enum Verdict {
-        PASS("PASS"),
-        WARN("WARN"),
-        BLOCK("BLOCK"),
-        UNKNOWN("UNKNOWN");
+    /** A gate result. Compare with {@code ==}; the instances are singletons. */
+    public static final class Verdict {
+        public static final Verdict PASS = new Verdict("PASS", 0);
+        public static final Verdict WARN = new Verdict("WARN", 1);
+        public static final Verdict BLOCK = new Verdict("BLOCK", 2);
+        public static final Verdict UNKNOWN = new Verdict("UNKNOWN", 3);
 
         public final String label;
+        public final int rank;
 
-        Verdict(String label) {
+        private Verdict(String label, int rank) {
             this.label = label;
+            this.rank = rank;
+        }
+
+        @Override
+        public String toString() {
+            return label;
         }
     }
 
