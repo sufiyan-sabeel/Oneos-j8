@@ -1,13 +1,13 @@
-name: Build OneOS J8 Diagnostic APK
+name: Build
 
-# Builds the diagnostic APK for the Galaxy J8 (SM-J810G).
+# Builds the OneOS J8 Diagnostic APK, including its native ARM32 capability probe.
 #
 # This workflow builds and publishes a DIAGNOSTIC tool. It does not build, and
-# the artifact does not contain, any OneOS runtime, guest system or privileged
-# installer. See docs/APK_RELEASE_NOTES.md for what the app does and does not do.
+# the artifact does not contain, any OneOS runtime, guest Android system or
+# privileged installer. See docs/APK_RELEASE_NOTES.md.
 #
-# For the standalone API 29 install test, see emulator-api29.yml. It can be run
-# on its own and does not depend on this workflow.
+# The standalone API 29 install test lives in emulator-api29.yml and can be run
+# on its own.
 
 on:
   push:
@@ -32,6 +32,7 @@ env:
   GRADLE_VERSION: '8.7'
   COMPILE_SDK: '34'
   BUILD_TOOLS: '34.0.0'
+  NDK_VERSION: '26.1.10909125'
   APK_BASENAME: 'OneOS-J8-Diagnostic'
 
 jobs:
@@ -49,7 +50,7 @@ jobs:
       - name: Install PyYAML (for the workflow tests)
         run: python3 -m pip install --quiet pyyaml
 
-      - name: Gate evaluation (J8 profile)
+      - name: Gate evaluation (measured J8 profile)
         run: |
           # Exit 2 is the expected answer for this device: it has blockers.
           set +e
@@ -62,6 +63,11 @@ jobs:
           fi
           grep -q 'verdict: NOT PORTABLE' gates.txt
           grep -q 'BLOCKED' gates.txt
+          # Every gate must now be measured; no gate may still be unknown.
+          if grep -q ' UNKNOWN ' gates.txt; then
+            echo "::error::a gate is still unmeasured on the measured profile"
+            exit 1
+          fi
 
       - name: Memory budget model
         run: python3 tools/mem_budget.py | tee mem.txt
@@ -92,15 +98,12 @@ jobs:
 
   # ----------------------------------------------------------------- build
   build:
-    name: Build APK
+    name: Build APK (armv7 + arm64)
     needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # The upstream OneOS project is built on JDK 21 (its Gradle toolchain is
-      # 21, with a newer JDK only for SESL lint). The diagnostic module targets
-      # Java 17 bytecode, so 21 is a valid and conservative choice here.
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
@@ -111,25 +114,24 @@ jobs:
       # is not used: its install step runs `sdkmanager tools`, and that package
       # no longer exists in current cmdline-tools, so the action fails before
       # this workflow runs anything of its own.
-      - name: Install SDK packages
+      - name: Install SDK packages and the NDK
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER=$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
           [ -n "$SDKMANAGER" ] || { echo "::error::no sdkmanager under $SDK_ROOT"; exit 1; }
-          echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-${COMPILE_SDK}" \
-            "build-tools;${BUILD_TOOLS}"
+            "build-tools;${BUILD_TOOLS}" \
+            "cmake;3.22.1" \
+            "ndk;${NDK_VERSION}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          ls "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
-
-      # No NDK step: this module ships no native code. Adding an NDK install
-      # would only slow the build down. The APK is therefore ABI-independent,
-      # which is what lets it install on the J8's armeabi-v7a userspace.
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          ls "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" "$SDK_ROOT/ndk"
+          "$SDK_ROOT/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi29-clang" --version | head -1
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -137,17 +139,25 @@ jobs:
           gradle-version: ${{ env.GRADLE_VERSION }}
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      # ARM32 compilation: the module builds libj8probe.so for armeabi-v7a (what
+      # the Galaxy J8 loads) and arm64-v8a (so the same APK is useful on a 64-bit
+      # phone). Gradle runs the NDK through CMake; see app/build.gradle.kts.
       - name: Assemble debug
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Confirm the native probe was built for both ABIs
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          unzip -l "$APK" | grep -E 'lib/(armeabi-v7a|arm64-v8a)/libj8probe\.so' | tee native-libs.txt
+          grep -q 'lib/armeabi-v7a/libj8probe.so' native-libs.txt \
+            || { echo "::error::no armv7 build of libj8probe.so — the J8 cannot load the probe"; exit 1; }
+          grep -q 'lib/arm64-v8a/libj8probe.so' native-libs.txt \
+            || { echo "::error::no arm64 build of libj8probe.so"; exit 1; }
+
       # Production signing. The keystore never lives in the repository: it is
       # stored base64-encoded in the ONEOS_KEYSTORE_BASE64 secret and written to
-      # the runner's temp dir for the length of this step only. The other three
-      # secrets carry its password, key alias and key password.
-      #
-      # With no secret configured the release APK stays unsigned and is named
-      # accordingly; the release notes say so rather than implying a signature
-      # that is not there.
+      # the runner's temp dir for the length of this step only.
       - name: Assemble release
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
         env:
@@ -157,9 +167,6 @@ jobs:
           ONEOS_KEY_PASSWORD: ${{ secrets.ONEOS_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # ONEOS_KEYSTORE_FILE is exported here, not set in the step env: the
-          # build script treats "variable present" as "signing is configured",
-          # so it must be absent when there is no keystore.
           if [ -n "${KS_B64:-}" ]; then
             KS_PATH="${RUNNER_TEMP}/oneos-release.jks"
             printf '%s' "$KS_B64" | base64 -d > "$KS_PATH"
@@ -169,7 +176,6 @@ jobs:
             echo "SIGNING=keystore" >> "$GITHUB_ENV"
           else
             echo "release signing: NOT configured (ONEOS_KEYSTORE_BASE64 absent)"
-            echo "the release APK will be unsigned and named accordingly"
             echo "SIGNING=none" >> "$GITHUB_ENV"
           fi
           gradle :app:assembleRelease --no-daemon --stacktrace
@@ -178,14 +184,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk \
-             "dist/${APK_BASENAME}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${APK_BASENAME}-debug.apk"
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk \
-               "dist/${APK_BASENAME}-release.apk"
+            cp app/build/outputs/apk/release/app-release.apk "dist/${APK_BASENAME}-release.apk"
           elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk \
-               "dist/${APK_BASENAME}-release-unsigned.apk"
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/${APK_BASENAME}-release-unsigned.apk"
           fi
           ls -l dist/
 
@@ -197,15 +200,13 @@ jobs:
           for apk in dist/*.apk; do
             sh scripts/verify_apk.sh "$apk" "$BT" | tee -a verify-apk.txt
           done
-          # The debug APK is the one that must be installable and signed.
           test -f "dist/${APK_BASENAME}-debug.apk"
           grep -q 'signature verifies' verify-apk.txt
           grep -q 'package id: com.oneos.j8.diagnostic' verify-apk.txt
           grep -q 'minSdk: 29' verify-apk.txt
           grep -q 'installs on Android 10' verify-apk.txt
+          grep -q 'has ARM libraries' verify-apk.txt
 
-      # The same rule that stops AndVM (arm64-only) from installing on this
-      # phone must pass for our APK. See docs/J8_COMPATIBILITY.md.
       - name: Check the APK against the J8's ABI rules
         run: python3 tools/apk_vs_j8.py dist/*.apk | tee -a verify-apk.txt
 
@@ -227,8 +228,9 @@ jobs:
             echo "- workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo "- JDK: $(java -version 2>&1 | head -1)"
             echo "- Gradle: $(gradle --version 2>/dev/null | grep -i '^Gradle' || echo "$GRADLE_VERSION")"
-            echo "- compileSdk: ${COMPILE_SDK}, build-tools: ${BUILD_TOOLS}"
+            echo "- compileSdk: ${COMPILE_SDK}, build-tools: ${BUILD_TOOLS}, NDK: ${NDK_VERSION}"
             echo "- minSdk: 29 (Android 10), targetSdk: 34"
+            echo "- native ABIs: armeabi-v7a, arm64-v8a"
             echo "- release signing: ${SIGNING:-not built}"
             echo
             echo '## Artifacts'

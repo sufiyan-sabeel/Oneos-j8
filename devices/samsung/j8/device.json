@@ -12,23 +12,23 @@
   "ramGb": 4,
   "storageGb": 64,
   "status": "blocked",
-  "statusReason": "Host Android 10 (API 29) and 32-bit-only userspace; OneOS requires API 36/37 and arm64.",
+  "statusReason": "Measured on the device: Android 10 (API 29), 32-bit ARM userspace, kernel 3.18.124, no root, 3.46 GB RAM with 1.01 GB free, and 2.09 GB of free storage. OneOS requires API 36/37, arm64, root and 11 GiB free; an ARM32 guest additionally needs root and a second binder context, neither of which this device has.",
   "upstreamProfile": null,
   "facts": {
     "androidRelease": {
       "value": "10",
-      "confidence": "verified",
-      "source": "firmware metadata"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "sdk": {
       "value": 29,
-      "confidence": "verified",
-      "source": "firmware metadata"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "oneUi": {
       "value": "2.0",
-      "confidence": "verified",
-      "source": "firmware metadata"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "buildId": {
       "value": "QP1A.190711.020.J810GDDU3CTG3",
@@ -36,9 +36,9 @@
       "source": "reference firmware; confirm on unit"
     },
     "kernel": {
-      "value": "3.18.124-19072876",
-      "confidence": "verified",
-      "source": "firmware metadata"
+      "value": "3.18.124",
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "kernelArch": {
       "value": "arm64",
@@ -52,18 +52,18 @@
     },
     "userspaceBits": {
       "value": 32,
-      "confidence": "verified",
-      "source": "firmware metadata: Apps 32-bit only"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "abilist": {
       "value": "armeabi-v7a,armeabi",
-      "confidence": "verified",
-      "source": "firmware metadata"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "abilist64": {
       "value": "",
-      "confidence": "assumed",
-      "source": "follows from userspaceBits; confirm with getprop"
+      "confidence": "measured",
+      "source": "diagnostic report: Android userspace ARM32, primary ABI armeabi-v7a"
     },
     "hasSystemLib64": {
       "value": false,
@@ -92,8 +92,8 @@
     },
     "boardPlatform": {
       "value": "msm8953",
-      "confidence": "assumed",
-      "source": "confirm with getprop"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "selinux": {
       "value": "enforcing",
@@ -102,23 +102,33 @@
     },
     "rooted": {
       "value": false,
-      "confidence": "assumed",
-      "source": "stated in the brief; confirm with su -c id"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16; bootloader in stock configuration"
     },
     "rootManager": {
       "value": null,
-      "confidence": "assumed",
-      "source": "none installed on stock"
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16; no root manager installed"
     },
     "freeDataBytes": {
-      "value": null,
-      "confidence": "unknown",
-      "source": "run the probe"
+      "value": 2244022784,
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     },
     "cpuFeatures": {
       "value": [],
       "confidence": "verified",
       "source": "Cortex-A53: no SVE, no SVE2, no SME"
+    },
+    "totalMemBytes": {
+      "value": 3715148288,
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
+    },
+    "availableMemBytes": {
+      "value": 1084479242,
+      "confidence": "measured",
+      "source": "diagnostic app v0.2.0 run on the device by the owner, 2026-12-16"
     }
   },
   "capabilities": {
@@ -132,6 +142,9 @@
   "guestImages": [],
   "notes": [
     "No upstream OneOS device profile exists for this phone; docs/devices.md lists it only as unsupported.",
-    "A 64-bit kernel with a 32-bit userspace is normal for this class of 2018 Samsung device; it is not a misconfiguration."
-  ]
+    "A 64-bit kernel with a 32-bit userspace is normal for this class of 2018 Samsung device; it is not a misconfiguration.",
+    "The measured 2.09 GB of free storage is the single hardest number in this profile: it rules out every guest image in this space, which start at several gigabytes."
+  ],
+  "measuredAt": "2026-12-16",
+  "measuredWith": "OneOS-J8-Diagnostic 0.2.0"
 }

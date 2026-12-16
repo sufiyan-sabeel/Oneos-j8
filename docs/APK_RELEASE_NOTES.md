@@ -1,4 +1,4 @@
-# OneOS J8 Diagnostic 0.2.0
+# OneOS J8 Diagnostic 0.3.0
 
 A read-only diagnostic for the Samsung Galaxy J8 (SM-J810G) that reports which
 **OneOS compatibility gates** pass, warn, block or cannot be determined on a
@@ -13,9 +13,21 @@ given device — and explains every one of them.
   OneOS needs it, and what would have to change for this device to meet it.
 - Installable on Android 10 (API 29) and newer, on any CPU architecture.
 - Read-only. It sets no property, mounts nothing, starts no service, requests no
-  permission, and asks for no root.
+  permission, and asks for no root. The native probe's namespace calls run in a
+  forked child that exits immediately.
 
-## What is new in 0.2.0
+## What is new in 0.3.0
+
+- A **native capability probe** (`libj8probe.so`, armv7 and arm64) that asks the
+  kernel directly whether a mount namespace, a user namespace, binder access, a
+  loop device or KVM are available — and reports the errno when they are not.
+- A **guest environment manager**: an eight-step precondition pipeline with
+  Start/Stop, a resource monitor, a diagnostic log and an exportable report. It
+  stops at the first blocker and names it. It never simulates a boot.
+- The device profile now records **measured** values from a real run on the
+  phone: 3.46 GB RAM, 1.01 GB free, 2.09 GB free storage, no root.
+
+## What was new in 0.2.0
 
 - A dashboard: verdict, state counts, a legend, at-a-glance facts, and the gates
   with their explanations.

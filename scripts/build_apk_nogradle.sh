@@ -96,6 +96,26 @@ javac --release 11 -Xlint:all,-options -classpath "$AJ" \
     $(find "$ROOT/app/src/main/java" -name '*.java') \
     $(find "$WORK/gen" -name '*.java')
 
+echo "== 4b/7 native probe (armeabi-v7a and arm64-v8a)"
+NDK=${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)}
+mkdir -p "$WORK/jni/armeabi-v7a" "$WORK/jni/arm64-v8a"
+if [ -n "${NDK:-}" ] && [ -d "$NDK" ]; then
+    CBIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+    CSYS=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+    for abi_triple in "armeabi-v7a:armv7a-linux-androideabi${MIN_SDK}" "arm64-v8a:aarch64-linux-android${MIN_SDK}"; do
+        abi=${abi_triple%%:*}
+        triple=${abi_triple##*:}
+        "$CBIN/$triple-clang" -shared -fPIC -O2 -Wall -Wextra -Werror \
+            -fvisibility=hidden -I"$CSYS" \
+            -o "$WORK/jni/$abi/libj8probe.so" \
+            "$ROOT/app/src/main/cpp/j8probe.c" -llog
+        "$CBIN/llvm-strip" "$WORK/jni/$abi/libj8probe.so"
+        echo "   $abi: $(wc -c < "$WORK/jni/$abi/libj8probe.so") bytes"
+    done
+else
+    echo "   no NDK found: the APK will ship without the native probe" >&2
+fi
+
 echo "== 5/7 d8"
 java $JOPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
     --lib "$AJ" \
@@ -106,6 +126,12 @@ java $JOPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
 echo "== 6/7 package"
 cp "$WORK/base.apk" "$WORK/unsigned.apk"
 ( cd "$WORK/dex" && zip -q "$WORK/unsigned.apk" classes.dex )
+if [ -d "$WORK/jni" ]; then
+    ( cd "$WORK" && zip -q -r "$WORK/unsigned.apk" jni && \
+      zip -q "$WORK/unsigned.apk" jni/armeabi-v7a/libj8probe.so 2>/dev/null || true )
+    # Android looks for native libraries under lib/<abi>/, not jni/<abi>/.
+    ( cd "$WORK" && mkdir -p lib && cp -R jni/* lib/ && zip -q -r "$WORK/unsigned.apk" lib && zip -q -d "$WORK/unsigned.apk" "jni/*" >/dev/null 2>&1 || true )
+fi
 "$BT/zipalign" -p -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
 echo "== 7/7 sign"

@@ -181,11 +181,127 @@ class UiTests(unittest.TestCase):
     def test_no_permissions_declared(self) -> None:
         self.assertNotIn("<uses-permission", self.manifest)
 
-    def test_version_is_0_2_0(self) -> None:
+    def test_version_is_0_3_0(self) -> None:
         gradle = read(ROOT / "app/build.gradle.kts")
-        self.assertIn('versionName = "0.2.0"', gradle)
-        self.assertIn("versionCode = 2", gradle)
+        self.assertIn('versionName = "0.3.0"', gradle)
+        self.assertIn("versionCode = 3", gradle)
         self.assertIn("minSdk = 29", gradle)
+
+    def test_guest_manager_screen_registered(self) -> None:
+        self.assertIn("GuestManagerActivity", self.manifest)
+
+
+class NativeProbeTests(unittest.TestCase):
+    """The native capability probe: real syscalls, and nothing destructive."""
+
+    def setUp(self) -> None:
+        self.c = read(ROOT / "app/src/main/cpp/j8probe.c")
+        self.java = read(JAVA_DIR / "NativeProbe.java")
+
+    def test_every_native_method_has_a_jni_symbol(self) -> None:
+        declared = re.findall(r"private static native String (\w+)\(", self.java)
+        self.assertGreaterEqual(len(declared), 8, declared)
+        for name in declared:
+            symbol = f"Java_com_oneos_j8_diagnostic_NativeProbe_{name}"
+            self.assertIn(symbol, self.c, f"missing JNI symbol for {name}")
+
+    def test_probes_the_syscalls_that_decide_feasibility(self) -> None:
+        for call in ("unshare", "fork", "waitpid", "statvfs", "open"):
+            self.assertIn(call, self.c, call)
+        self.assertIn("CLONE_NEWNS", self.c)
+        self.assertIn("CLONE_NEWUSER", self.c)
+        self.assertIn("BINDER_VERSION", self.c)
+
+    def test_unshare_runs_in_a_child_that_exits(self) -> None:
+        # A namespace change must never touch the process that hosts the JVM.
+        idx = self.c.index("static void try_unshare")
+        body = self.c[idx:idx + 900]
+        self.assertIn("fork()", body)
+        self.assertIn("_exit(", body)
+
+    def test_nothing_destructive(self) -> None:
+        code = re.sub(r"/\*.*?\*/", "", self.c, flags=re.S)
+        code = re.sub(r"//[^\n]*", "", code)
+        for banned in ("mount(", "umount(", "unlink(", "rename(", "system(", "execv(",
+                       "chmod(", "chown(", "mkdir(", "rmdir(", "write("):
+            self.assertNotIn(banned, code, f"j8probe.c calls {banned}")
+        # The only exec allowed is the device's own /system/bin/true.
+        self.assertIn('execl("/system/bin/true"', self.c)
+
+    def test_no_ioctl_that_changes_state(self) -> None:
+        # Only BINDER_VERSION, which is a query.
+        self.assertEqual(len(re.findall(r"\bioctl\(", self.c)), 1)
+        self.assertIn("BINDER_VERSION", self.c)
+
+    def test_returns_code_prefixed_strings(self) -> None:
+        for code in ('"OK"', '"E"', '"NA|'):
+            self.assertIn(code, self.c, f"j8probe.c never emits {code}")
+        # The Java side understands the same vocabulary.
+        self.assertIn('startsWith("OK|")', self.java)
+        self.assertIn('return "NA|', self.java)
+
+    def test_library_load_failure_never_throws(self) -> None:
+        self.assertIn("catch (Throwable t)", self.java)
+        self.assertIn("native library not loaded", self.java)
+
+    def test_cmake_builds_with_warnings_as_errors(self) -> None:
+        cmake = read(ROOT / "app/src/main/cpp/CMakeLists.txt")
+        self.assertIn("-Werror", cmake)
+        self.assertIn("add_library(j8probe SHARED", cmake)
+
+    def test_both_abis_are_configured(self) -> None:
+        gradle = read(ROOT / "app/build.gradle.kts")
+        self.assertIn('"armeabi-v7a"', gradle)
+        self.assertIn('"arm64-v8a"', gradle)
+        self.assertIn("externalNativeBuild", gradle)
+        self.assertIn('ndkVersion = "26.1.10909125"', gradle)
+
+
+class GuestManagerTests(unittest.TestCase):
+    """The manager must measure and refuse, never simulate a boot."""
+
+    def setUp(self) -> None:
+        self.gm = read(JAVA_DIR / "GuestManager.java")
+        self.ui = read(JAVA_DIR / "GuestManagerActivity.java")
+
+    def test_pipeline_has_the_expected_steps(self) -> None:
+        for step in ("Guest system image", "Storage for the image", "Available memory",
+                     "Mount namespace", "User namespace", "Binder context", "Root",
+                     "Guest architecture"):
+            self.assertIn(step, self.gm, step)
+
+    def test_uses_the_native_probe_rather_than_guessing(self) -> None:
+        self.assertIn("NativeProbe.mountNamespace()", self.gm)
+        self.assertIn("NativeProbe.userNamespace()", self.gm)
+        self.assertIn("NativeProbe.binder(", self.gm)
+
+    def test_thresholds_are_stated(self) -> None:
+        self.assertIn("MIN_GUEST_STORAGE", self.gm)
+        self.assertIn("MIN_GUEST_RAM", self.gm)
+
+    def test_no_fake_boot(self) -> None:
+        # Claims a real runtime would make; none of them may appear.
+        joined = self.gm + self.ui
+        for claim in ("Boot complete", "guest started", "Starting Android",
+                      "guest is running", "Boot succeeded"):
+            self.assertNotIn(claim, joined, f"manager claims: {claim}")
+        # And the denial must be explicit rather than merely absent.
+        flat = " ".join(self.ui.split())
+        self.assertTrue("boot animation" in flat, "the denial of a boot animation is missing")
+        self.assertTrue("invents progress" in flat, "the denial of fake progress is missing")
+
+    def test_says_plainly_that_nothing_boots(self) -> None:
+        self.assertIn("Nothing here boots a guest system", self.ui)
+        self.assertIn("no guest image", self.gm)
+
+    def test_reports_the_first_blocker(self) -> None:
+        self.assertIn("blocker()", self.gm)
+        self.assertIn("blocked at", self.gm)
+
+    def test_has_start_stop_and_log(self) -> None:
+        for needle in ('"Start (run checks)"', '"Stop / clear"', "Diagnostic log",
+                       "appendLog", "Export manager report"):
+            self.assertIn(needle, self.ui, needle)
 
 
 class WorkflowTests(unittest.TestCase):
@@ -199,7 +315,7 @@ class WorkflowTests(unittest.TestCase):
         except ImportError:  # pragma: no cover
             raise unittest.SkipTest("PyYAML not installed")
         cls.yaml = yaml
-        cls.build = yaml.safe_load(read(WORKFLOWS / "build-j8-apk.yml"))
+        cls.build = yaml.safe_load(read(WORKFLOWS / "build.yml"))
         cls.emu = yaml.safe_load(read(WORKFLOWS / "emulator-api29.yml"))
 
     def test_build_triggers(self) -> None:
@@ -219,11 +335,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(jobs["release"]["needs"], "build")
 
     def test_jdk_21(self) -> None:
-        text = read(WORKFLOWS / "build-j8-apk.yml")
+        text = read(WORKFLOWS / "build.yml")
         self.assertIn("java-version: '21'", text)
 
     def test_signing_uses_secrets_and_never_commits_a_key(self) -> None:
-        text = read(WORKFLOWS / "build-j8-apk.yml")
+        text = read(WORKFLOWS / "build.yml")
         for secret in ("ONEOS_KEYSTORE_BASE64", "ONEOS_KEYSTORE_PASSWORD",
                        "ONEOS_KEY_ALIAS", "ONEOS_KEY_PASSWORD"):
             self.assertIn(secret, text, secret)
@@ -232,12 +348,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("keystore.properties", text)
 
     def test_manifest_and_signature_verification_is_automated(self) -> None:
-        text = read(WORKFLOWS / "build-j8-apk.yml")
+        text = read(WORKFLOWS / "build.yml")
         self.assertIn("scripts/verify_apk.sh", text)
         self.assertIn("tools/apk_vs_j8.py", text)
         self.assertIn("signature verifies", text)
         self.assertIn("installs on Android 10", text)
         self.assertIn("sha256sum", text)
+
+    def test_ndk_and_arm32_compilation(self) -> None:
+        text = read(WORKFLOWS / "build.yml")
+        self.assertIn("ndk;${NDK_VERSION}", text)
+        self.assertIn("ANDROID_NDK_HOME", text)
+        self.assertIn("libj8probe.so", text)
+        self.assertIn("lib/armeabi-v7a/libj8probe.so", text)
+        self.assertIn("armv7a-linux-androideabi29-clang", text)
 
     def test_release_only_on_tags(self) -> None:
         release = self.build["jobs"]["release"]
@@ -272,7 +396,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(data["summary"]["verdict"], "NOT PORTABLE")
 
     def test_apk_basename_is_used_everywhere(self) -> None:
-        text = read(WORKFLOWS / "build-j8-apk.yml")
+        text = read(WORKFLOWS / "build.yml")
         self.assertIn("OneOS-J8-Diagnostic", text)
         self.assertIn("APK_BASENAME", text)
 

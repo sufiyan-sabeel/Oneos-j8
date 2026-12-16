@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.3.0
+
+The device was measured on hardware, and the app grew a native capability probe
+and a guest environment manager. Every 0.2.0 feature is still here.
+
+### Added
+
+- **Native capability probe** — `libj8probe.so`, built for **armeabi-v7a** and
+  **arm64-v8a**. It attempts the operations a guest runtime would need and
+  reports the kernel's real answer: `unshare(CLONE_NEWNS)`,
+  `unshare(CLONE_NEWUSER)`, `open("/dev/binder")` + `BINDER_VERSION`,
+  `/dev/loop-control`, `/dev/kvm`, `exec`, `statvfs`. Namespace calls run in a
+  forked child that exits immediately; nothing is mounted, written or deleted.
+- **Guest environment manager** — an eight-step precondition pipeline with
+  Start/Stop, a live resource monitor, a timestamped diagnostic log and its own
+  exportable report. It stops at the first blocking step and names it. It does
+  not boot anything, and says so on the screen.
+- **Measured device profile** — the owner's diagnostic run is recorded in
+  `devices/samsung/j8/device.json` with `confidence: "measured"`: 3.46 GB RAM,
+  1.01 GB free, 2.09 GB free storage, no root. `free_data` moved from UNKNOWN to
+  BLOCKED with a real number, and `ram` now reports the measured total.
+- **Eight research documents** — technology research, ARM32 compatibility, guest
+  images, runtime architecture, rootless vs rooted, resource budget, test
+  results, and the final feasibility assessment.
+
+### Changed
+
+- CI consolidated into `.github/workflows/build.yml` (replacing
+  `build-j8-apk.yml`), now installing **NDK 26.1.10909125** and asserting that
+  both ABIs are in the APK before publishing.
+- `scripts/build_apk_nogradle.sh` compiles and packages the native probe, so a
+  local build matches CI.
+- The gate table now refuses to pass a profile where any gate is still
+  unmeasured; CI fails if `UNKNOWN` survives on the measured device.
+
+### Fixed
+
+- `tools/j8_gates.py` reported the nominal 4 GB RAM instead of the measured
+  3.46 GB.
+
+### Not changed
+
+- The app still does not run, boot, install or simulate OneOS or any guest
+  Android system, and still requests no permission and no root.
+
 ## 0.2.0
 
 The diagnostic grew a dashboard, three deep diagnostics, per-gate explanations

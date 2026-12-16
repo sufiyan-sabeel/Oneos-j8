@@ -232,6 +232,14 @@ public final class Diagnostics {
         s.add("binderfs available", binderfsAvailable(f));
         s.add("spare context possible", spare ? "yes" : "no evidence of one");
         s.add("SELinux mode", orDash(f.selinuxMode));
+
+        // Measured, not inferred: open /dev/binder and ask the driver.
+        String b = NativeProbe.binder("/dev/binder");
+        s.add("native open /dev/binder", NativeProbe.detail(b));
+        String hw = NativeProbe.binder("/dev/hwbinder");
+        s.add("native open /dev/hwbinder", NativeProbe.detail(hw));
+        s.add("native probe", NativeProbe.available() ? "loaded (" + NativeProbe.detail(NativeProbe.build()) + ")"
+                : "not loaded: " + NativeProbe.loadError());
         return s;
     }
 
@@ -285,6 +293,14 @@ public final class Diagnostics {
         s.add("SELinux", orDash(f.selinuxMode));
         s.add("hardware", orDash(f.hardware));
         s.add("board platform", orDash(f.boardPlatform));
+
+        // The kernel's own answers, from a forked child, not from a version check.
+        s.add("native unshare(CLONE_NEWNS)", NativeProbe.detail(NativeProbe.mountNamespace()));
+        s.add("native unshare(CLONE_NEWUSER)", NativeProbe.detail(NativeProbe.userNamespace()));
+        s.add("native pivot_root", NativeProbe.detail(NativeProbe.pivotRoot()));
+        s.add("native open /dev/loop-control", NativeProbe.detail(NativeProbe.loopControl()));
+        s.add("native open /dev/kvm", NativeProbe.detail(NativeProbe.kvm()));
+        s.add("native exec /system/bin/true", NativeProbe.detail(NativeProbe.exec()));
         return s;
     }
 

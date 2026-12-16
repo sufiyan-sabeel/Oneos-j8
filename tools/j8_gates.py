@@ -229,13 +229,24 @@ def evaluate(profile: dict) -> list[dict]:
     else:
         add("free_data", free, BLOCK, f"{free} < {MIN_FREE_DATA} bytes")
 
-    ram = profile.get("ramGb")
-    if ram is None:
-        add("ram", None, UNKNOWN, "not stated")
-    elif ram >= 8:
-        add("ram", ram, OK, "at or above the size upstream tunes for")
+    # Prefer the measured total over the nominal figure on the spec sheet.
+    total = _fact(profile, "totalMemBytes")
+    if total:
+        gib = total / (1024 ** 3)
+        if total >= 8 * 1024 ** 3:
+            add("ram", f"{gib:.2f} GB", OK, "at or above the size upstream tunes for")
+        else:
+            add("ram", f"{gib:.2f} GB", WARN,
+                f"{gib:.2f} GB measured is below the 8 GB the upstream preload tuning assumes")
+        ram = None
     else:
-        add("ram", ram, WARN, f"{ram} GB is below the 8 GB the upstream preload tuning assumes")
+        ram = profile.get("ramGb")
+        if ram is None:
+            add("ram", None, UNKNOWN, "not stated")
+        elif ram >= 8:
+            add("ram", ram, OK, "at or above the size upstream tunes for")
+        else:
+            add("ram", ram, WARN, f"{ram} GB is below the 8 GB the upstream preload tuning assumes")
 
     rooted = _fact(profile, "rooted")
     manager = _fact(profile, "rootManager")

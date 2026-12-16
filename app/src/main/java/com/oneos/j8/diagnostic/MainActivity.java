@@ -156,6 +156,11 @@ public class MainActivity extends Activity {
         ui.row(box, "Root manager", facts.rootManager == null ? "none" : facts.rootManager,
                 facts.rootManager == null ? Ui.BAD : Ui.OK);
 
+        Button guest = new Button(this);
+        guest.setText("Guest environment manager");
+        guest.setOnClickListener(v -> startActivity(new Intent(this, GuestManagerActivity.class)));
+        box.addView(guest);
+
         Button info = new Button(this);
         info.setText("Device information");
         info.setOnClickListener(v -> startActivity(new Intent(this, DeviceInfoActivity.class)));

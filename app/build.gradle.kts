@@ -13,8 +13,14 @@ android {
         // floor.
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+
+        // armeabi-v7a is what the Galaxy J8 loads; arm64-v8a keeps the same APK
+        // usable on a 64-bit phone.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -51,6 +57,17 @@ android {
         // BuildConfig.VERSION_NAME and APPLICATION_ID in the report header.
         buildConfig = true
     }
+
+    // The native capability probe. armeabi-v7a is what the Galaxy J8 loads;
+    // arm64-v8a keeps the same APK usable on a 64-bit phone.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    ndkVersion = "26.1.10909125"
 
     // The APK carries no native code, so it is architecture-independent and
     // runs on the J8's armeabi-v7a userspace as well as on arm64 phones.

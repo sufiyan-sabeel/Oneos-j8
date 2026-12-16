@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">OneOS J8 Diagnostic</string>
     <string name="device_info">Device information</string>
+    <string name="guest_manager">Guest environment</string>
 </resources>

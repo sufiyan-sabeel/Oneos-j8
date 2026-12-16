@@ -1,9 +1,9 @@
 # OneOS → Galaxy J8 (SM-J810G): compatibility audit, port assessment, and a diagnostic APK
 
-[![Build OneOS J8 Diagnostic APK](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build-j8-apk.yml/badge.svg)](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build-j8-apk.yml)
+[![Build OneOS J8 Diagnostic APK](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build.yml/badge.svg)](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/sufiyan-sabeel/Oneos-j8?label=release)](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest)
 
-## Download (v0.2.0)
+## Download (v0.3.0)
 
 **[OneOS-J8-Diagnostic-debug.apk](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/OneOS-J8-Diagnostic-debug.apk)** ·
 [SHA-256](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/SHA256SUMS.txt) ·
@@ -56,6 +56,17 @@ not, and no physical-device test was performed because no device was attached.
 | `docs/ROOT_REQUIREMENTS.md` | What root buys, what it does not, and the risk on this specific phone |
 | `docs/FINAL_FEASIBILITY.md` | The recommendation, the corrected claim, and the step-by-step path |
 
+### Part 4 — ARM32 virtual environment research
+
+| File | What it answers |
+|---|---|
+| `docs/TECHNOLOGY_RESEARCH.md` | QEMU, namespaces, PRoot, LXC, container projects and ARM32 images, each scored against the measured device |
+| `docs/ARM32_COMPATIBILITY.md` | What a 32-bit userspace means, and what the native probe measures |
+| `docs/ANDROID_GUEST_IMAGES.md` | Which images exist, and why none fits in 2.09 GB |
+| `docs/ROOTLESS_VS_ROOTED.md` | What root would and would not buy on this phone |
+| `docs/RESOURCE_BUDGET.md` | The measured memory and storage budget |
+| `docs/TEST_RESULTS.md` | What was run, what was not, and on what |
+
 ### Part 3 — AndVM audit
 
 | File | What it answers |
@@ -80,6 +91,7 @@ not, and no physical-device test was performed because no device was attached.
 | `devices/samsung/j8/` | The device profile, probe, native check, tests |
 | `tools/j8_gates.py` | Executable gate table |
 | `tools/apk_vs_j8.py` | Would this APK install on the J8? (the rule that rejects arm64-only packages) |
+| `app/src/main/cpp/j8probe.c` | The native capability probe: real syscalls, real errno |
 | `tools/mem_budget.py` | Executable memory model |
 
 ## Run it

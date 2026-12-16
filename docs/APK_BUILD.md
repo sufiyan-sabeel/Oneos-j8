@@ -26,11 +26,12 @@ disagree about which gates exist.
 | build-tools | 34.0.0 | matches compileSdk |
 | minSdk | **29** | Android 10 — the app must install on the device it diagnoses |
 | targetSdk | 34 | modern behaviour defaults; does not affect installability |
-| NDK | **not used** | the module ships no native code |
+| NDK | **26.1.10909125** | builds `libj8probe.so` for armeabi-v7a and arm64-v8a |
 
-No NDK because there is nothing to compile natively. A diagnostic that only reads
-framework and `/proc` values does not need one, and installing it would add
-minutes to every run for no artifact.
+The NDK is needed from 0.3.0 on: the capability probe in `app/src/main/cpp/`
+is compiled by CMake for both ABIs, because the probe's whole value is that it
+runs on the device it is measuring. `build.yml` installs the pinned NDK and
+fails the build if either ABI is missing from the APK.
 
 ### No Gradle wrapper
 

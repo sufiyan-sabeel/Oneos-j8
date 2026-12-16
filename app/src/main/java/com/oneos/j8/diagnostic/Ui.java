@@ -47,6 +47,17 @@ public final class Ui {
         return t;
     }
 
+    /** Overload for a specific Typeface, e.g. monospace for logs. */
+    public TextView text(String s, int sp, int color, Typeface face) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        t.setTypeface(face);
+        t.setLineSpacing(dp(2), 1f);
+        return t;
+    }
+
     public TextView title(String s) {
         return text(s, 24, TEXT, Typeface.BOLD);
     }

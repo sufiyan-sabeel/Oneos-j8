@@ -295,3 +295,95 @@ context.
 
 Nothing in this audit modified the phone, and no compatibility was claimed
 without a check behind it. Where a check needs the device, it says so.
+
+---
+
+# Part 4 — the ARM32 mission, with the device measured
+
+The earlier parts assessed OneOS, an independent container runtime, and AndVM
+against the device's documented configuration. The diagnostic has now been run on
+the phone, so this part starts from measured numbers:
+
+| Measured | Value |
+|---|---|
+| Android / API | 10 / 29 |
+| Userspace | ARM32 (`armeabi-v7a`), no 64-bit |
+| Kernel | 3.18.124 |
+| RAM | 3.46 GB total, **1.01 GB free** |
+| Storage | **2.09 GB free** |
+| Root | **none** |
+
+## 11. The answer
+
+**A genuine Android guest environment cannot be built for this device.** Not
+"would be slow", not "needs more testing": it cannot be built, for four
+independent reasons, and the measured numbers make three of them concrete.
+
+| # | Blocker | Measured evidence | Fixable by software? |
+|---|---|---|---|
+| 1 | One binder context | 3 nodes, no binderfs, kernel 3.18 (binderfs is Linux 5.0+) | No — kernel feature |
+| 2 | No root | no root manager installed | Only by unlocking (wipes, trips Knox) |
+| 3 | 2.09 GB free storage | `StatFs` on `/data` | Only by freeing space, and not to 3.9 GB |
+| 4 | 1.01 GB free RAM | `MemoryInfo.availMem` | Partly, by freezing One UI |
+
+Blocker 1 is the one that cannot be worked around at all. It is the same wall
+Anbox, Waydroid, redroid, OneOS and AndVM all hit — which is why every one of
+them requires binderfs or a kernel with extra binder devices.
+
+## 12. The closest technically valid alternative
+
+**A rootless ARM32 Linux userland via PRoot.** It runs on this exact device,
+today, with no root, no unlock and no flash:
+
+| Requirement | PRoot Linux | Device |
+|---|---|---|
+| Architecture | ARM32 | ✓ |
+| Storage | 100–500 MB | ✓ (2.09 GB) |
+| RAM | 50–300 MB | ✓ (1.01 GB) |
+| Root | none | ✓ (none) |
+| Kernel feature | `ptrace` only | ✓ |
+
+It is a genuine execution environment at native speed. It is **not** an Android
+guest, and this document does not call it one. What it gives you is a real Linux
+userland — a shell, a package manager, compilers, servers — on a phone that
+cannot host a second Android.
+
+For an actual second Android, the only path is flashing an `arm32_binder64`
+Android 10 image, which replaces One UI and requires unlocking. That is a
+decision for the device owner, not something this project does.
+
+## 13. What was built
+
+| Deliverable | State |
+|---|---|
+| Eight research and architecture documents | done |
+| Native ARM32 capability probe (`libj8probe.so`, armeabi-v7a + arm64-v8a) | done, compiled for both ABIs |
+| Guest environment manager with a measured precondition pipeline | done — no fake boot |
+| Diagnostic app 0.3.0 with all 0.2.0 functionality preserved | done |
+| CI: NDK ARM32 build, tests, manifest and signature verification, checksums, release | done |
+| A working Android guest | **not built, and not buildable here** |
+
+## 14. Confidence
+
+| Claim | Confidence | Basis |
+|---|---|---|
+| No container runtime can start a guest here | **high** | kernel 3.18 has no binderfs; measured |
+| No guest image fits in 2.09 GB | **high** | measured free space vs published image sizes |
+| Rootless PRoot Linux works here | **high** | it needs nothing the device lacks |
+| A flashed ARM32 GSI would boot | medium | the image class matches; not attempted, out of scope |
+| A 32-bit container image would be usable if one existed | **low** | it would still hit binder, root and storage |
+
+## 15. Bottom line
+
+The mission asked for a genuine ARM32 Android virtual environment with stock
+firmware preservation as the priority. Those two requirements are in direct
+conflict on this hardware, and the conflict is not a matter of effort:
+
+- preserving stock firmware means no root and no kernel change;
+- without root and a second binder context, no Android framework can start.
+
+What can be delivered honestly is a measured, rootless ARM32 **Linux**
+environment, plus a diagnostic that tells the truth about why the Android version
+of that idea is not available. That is what this repository contains, and it is
+what the app reports on the device.
+

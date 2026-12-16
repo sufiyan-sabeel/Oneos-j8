@@ -177,3 +177,77 @@ A guest Android framework on this phone needs a second binder context. The
 kernel offers one. Everything else — memory, images, CPU, SELinux — is
 solvable or secondary. That single kernel fact is what makes the container
 family impossible and the flashed family the answer.
+
+---
+
+# Part 2 — with the device measured (2026-12-16)
+
+The architectures above were assessed against the device's *documented*
+configuration. The diagnostic app has since been run on the phone, and three of
+its numbers change the arithmetic:
+
+| Measured | Value | Which architecture it affects |
+|---|---|---|
+| Free storage | **2.09 GB** | A, B and D — every one of them needs an image |
+| Available RAM | **1.01 GB** | B especially, and A when the host is not frozen |
+| Root | **none** | A and LXC |
+
+## A5. Architecture A, re-costed for ARM32
+
+The container design is unchanged in shape; what changes is that the guest must
+now be **ARM32**, because the host has no 64-bit userspace. That has three
+consequences:
+
+1. No published container image is ARM32, so the image would have to be built
+   from AOSP 10 for `armv7a` — the largest single piece of work in the project.
+2. The guest's zygote launcher would exec `app_process32`, which this device
+   *does* ship, so that specific sub-problem is solvable.
+3. Storage: an installed ARM32 Android system is 2–4 GB against 2.09 GB free.
+
+And the binder constraint is untouched by bitness: one context, no binderfs.
+
+## B5. Architecture B, re-costed
+
+QEMU with TCG needs no root and no kernel feature, so it survives the measured
+device better than A does. It dies on resources instead: a guest needs
+1.5–2.5 GB of RAM against 1.01 GB free, and 1.5–4 GB of storage against 2.09 GB
+free — and would run at 5–15 % of native speed.
+
+## E. A fifth architecture the earlier analysis did not list: rootless PRoot Linux
+
+This is the only design that fits the measured device:
+
+```
+   ┌────────────────────────────────────────────┐
+   │  One UI 2.0 (unchanged, untouched)         │
+   │   └── an app / Termux                      │
+   │        └── proot + an ARM32 Linux rootfs   │
+   │             (Alpine, Debian armhf, …)      │
+   └────────────────────────────────────────────┘
+```
+
+| Property | Value |
+|---|---|
+| Root | **none** |
+| Kernel features | none beyond `ptrace` |
+| Storage | 100–500 MB — **fits** |
+| RAM | 50–300 MB — **fits** |
+| Speed | native (no emulation) |
+| Architecture | ARM32 — **matches** |
+| Runs an Android framework | **no** |
+
+It is a real ARM32 execution environment, rootless, on a stock phone. It is not
+an Android guest, and calling it one would be the dishonesty this whole project
+exists to avoid.
+
+## F. The five architectures against the measured device
+
+| | A container | B VM (TCG) | C app isolation | D flashed | E proot Linux |
+|---|---|---|---|---|---|
+| Android guest framework | yes | yes | no | yes (only one) | **no** |
+| Fits 2.09 GB storage | no | no | yes | marginal | **yes** |
+| Fits 1.01 GB free RAM | no | no | yes | yes | **yes** |
+| Works without root | no | yes | yes | unlock | **yes** |
+| Works on kernel 3.18 | no (binder) | yes | yes | yes | **yes** |
+| Feasible on this phone | **no** | **no** | yes | out of scope | **yes** |
+

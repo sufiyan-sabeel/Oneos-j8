@@ -78,6 +78,14 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(facts["hasSystemLib64"]["value"])
         self.assertEqual(facts["trebleAbiClass"]["value"], "arm_binder64")
 
+    def test_the_profile_records_how_it_was_measured(self) -> None:
+        self.assertEqual(self.profile["measuredAt"], "2026-12-16")
+        self.assertIn("0.2.0", self.profile["measuredWith"])
+        # Every measured fact names where the number came from.
+        for name, entry in self.profile["facts"].items():
+            if entry["confidence"] == "measured":
+                self.assertTrue(entry["source"], name)
+
     def test_no_guest_image_is_claimed(self) -> None:
         # If someone adds an image here without one existing, the evaluator
         # would start reporting progress that has not happened.
@@ -122,8 +130,28 @@ class GateTests(unittest.TestCase):
                 self.assertIn(gate.fix, {"redesign", "patch", "setup"})
 
     def test_unmeasured_free_space_is_unknown_not_ok(self) -> None:
-        rows = {r["gate"]: r for r in j8_gates.evaluate(load_profile())}
+        # The device has now been measured, so build a profile with the fact
+        # removed: an unmeasured value must never read as a pass.
+        profile = load_profile()
+        del profile["facts"]["freeDataBytes"]
+        rows = {r["gate"]: r for r in j8_gates.evaluate(profile)}
         self.assertEqual(rows["free_data"]["verdict"], j8_gates.UNKNOWN)
+
+    def test_measured_free_space_blocks_the_device(self) -> None:
+        # 2.09 GB free was reported by the diagnostic app on the real phone.
+        rows = {r["gate"]: r for r in j8_gates.evaluate(load_profile())}
+        self.assertEqual(rows["free_data"]["verdict"], j8_gates.BLOCK)
+        self.assertEqual(rows["free_data"]["value"], 2244022784)
+
+    def test_ram_uses_the_measured_total(self) -> None:
+        rows = {r["gate"]: r for r in j8_gates.evaluate(load_profile())}
+        self.assertEqual(rows["ram"]["verdict"], j8_gates.WARN)
+        self.assertIn("3.46", rows["ram"]["value"])
+
+    def test_no_gate_is_unknown_on_the_measured_profile(self) -> None:
+        rows = j8_gates.evaluate(load_profile())
+        unknown = [r["gate"] for r in rows if r["verdict"] == j8_gates.UNKNOWN]
+        self.assertEqual(unknown, [], f"still unmeasured: {unknown}")
 
 
 class ProbeTests(unittest.TestCase):
