@@ -137,20 +137,22 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
         env:
           KS_B64: ${{ secrets.ONEOS_KEYSTORE_BASE64 }}
-          ONEOS_KEYSTORE_FILE: ${{ runner.temp }}/oneos.jks
           ONEOS_KEYSTORE_PASSWORD: ${{ secrets.ONEOS_KEYSTORE_PASSWORD }}
           ONEOS_KEY_ALIAS: ${{ secrets.ONEOS_KEY_ALIAS }}
           ONEOS_KEY_PASSWORD: ${{ secrets.ONEOS_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          # ONEOS_KEYSTORE_FILE is exported here, not set in the step env: the
+          # build script treats "variable present" as "signing is configured",
+          # so it must be absent when there is no keystore.
           if [ -n "${KS_B64:-}" ]; then
-            printf '%s' "$KS_B64" | base64 -d > "$ONEOS_KEYSTORE_FILE"
+            KS_PATH="${RUNNER_TEMP}/oneos.jks"
+            printf '%s' "$KS_B64" | base64 -d > "$KS_PATH"
+            export ONEOS_KEYSTORE_FILE="$KS_PATH"
             echo "release signing: using the keystore from repository secrets"
           else
-            # No keystore configured: the release APK stays unsigned. Say so in
-            # the log rather than shipping a file whose provenance is unclear.
             echo "release signing: NOT configured (ONEOS_KEYSTORE_BASE64 absent)"
-            echo "ONEOS_KEYSTORE_FILE=" >> "$GITHUB_ENV"
+            echo "the release APK will be unsigned and named accordingly"
           fi
           gradle :app:assembleRelease --no-daemon --stacktrace
 
