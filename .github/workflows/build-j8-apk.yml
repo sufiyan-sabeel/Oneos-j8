@@ -91,22 +91,30 @@ jobs:
       # 21, with a newer JDK only for SESL lint). The diagnostic module targets
       # Java 17 bytecode, so 21 is a valid and conservative choice here.
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The runner image ships an Android SDK. android-actions/setup-android@v3
+      # is not used: its install step runs `sdkmanager tools`, and that package
+      # no longer exists in current cmdline-tools, so the action fails before
+      # this workflow runs anything of its own.
       - name: Install SDK packages
         run: |
-          sdkmanager --install \
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+          [ -n "$SDKMANAGER" ] || { echo "::error::no sdkmanager under $SDK_ROOT"; exit 1; }
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-${COMPILE_SDK}" \
             "build-tools;${BUILD_TOOLS}"
-          yes | sdkmanager --licenses > /dev/null || true
-          echo "ANDROID_HOME=${ANDROID_HOME}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          ls "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
       # No NDK step: this module ships no native code. Adding an NDK install
       # would only slow the build down. The APK is therefore ABI-independent,
@@ -217,12 +225,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
+      - name: Point at the runner's Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v4
         with:
