@@ -3,28 +3,40 @@ package com.oneos.j8.diagnostic;
 /**
  * One compatibility gate.
  *
- * <p>The upstream gate ids match {@code devices/samsung/j8/config/gates.json}
- * exactly; {@code scripts/check_gate_parity.py} fails the build if they drift.
- * Gates with ids not in that file are declared as extras in that script and are
- * findings from the independent-runtime research, not OneOS requirements.
+ * <p>The gate ids match {@code devices/samsung/j8/config/gates.json} exactly;
+ * {@code scripts/check_gate_parity.py} fails the build if they drift.
  *
- * <p>{@link Verdict} is a set of static instances rather than an enum: the enum
- * form trips an internal error in the build-tools 34 d8 when several classes are
- * compiled together, and a four-value type gains nothing from being an enum.
+ * <p>Each gate carries a plain-English {@link #explanation}: what the
+ * requirement is, why OneOS needs it, and what would have to change for this
+ * device to satisfy it. A verdict without that is a number nobody can act on.
+ *
+ * <p>{@link State} is a set of static instances rather than an enum: build-tools
+ * 34's d8 fails with an internal error on an enum when several classes are
+ * compiled together.
  */
 public final class Gate {
 
-    /** A gate result. Compare with {@code ==}; the instances are singletons. */
-    public static final class Verdict {
-        public static final Verdict PASS = new Verdict("PASS", 0);
-        public static final Verdict WARN = new Verdict("WARN", 1);
-        public static final Verdict BLOCK = new Verdict("BLOCK", 2);
-        public static final Verdict UNKNOWN = new Verdict("UNKNOWN", 3);
+    /**
+     * What a result means, in the terms the UI and the reports use.
+     *
+     * <ul>
+     *   <li>{@link #VERIFIED} — measured on this device, and it passes.</li>
+     *   <li>{@link #CAUTION} — measured, and it is a risk rather than a stop.</li>
+     *   <li>{@link #BLOCKED} — measured, and OneOS cannot proceed past it.</li>
+     *   <li>{@link #UNKNOWN} — could not be measured from an unprivileged app,
+     *       so nothing is claimed either way.</li>
+     * </ul>
+     */
+    public static final class State {
+        public static final State VERIFIED = new State("VERIFIED", 0);
+        public static final State CAUTION = new State("CAUTION", 1);
+        public static final State BLOCKED = new State("BLOCKED", 2);
+        public static final State UNKNOWN = new State("UNKNOWN", 3);
 
         public final String label;
         public final int rank;
 
-        private Verdict(String label, int rank) {
+        private State(String label, int rank) {
             this.label = label;
             this.rank = rank;
         }
@@ -38,20 +50,23 @@ public final class Gate {
     public final String id;
     public final String area;
     public final String requirement;
-    public final Verdict verdict;
+    public final State state;
     public final String value;
     public final String detail;
+    public final String explanation;
 
-    public Gate(String id, String area, String requirement, Verdict verdict, String value, String detail) {
+    public Gate(String id, String area, String requirement, State state,
+                String value, String detail, String explanation) {
         this.id = id;
         this.area = area;
         this.requirement = requirement;
-        this.verdict = verdict;
+        this.state = state;
         this.value = value;
         this.detail = detail;
+        this.explanation = explanation;
     }
 
     public boolean isBlocking() {
-        return verdict == Verdict.BLOCK;
+        return state == State.BLOCKED;
     }
 }

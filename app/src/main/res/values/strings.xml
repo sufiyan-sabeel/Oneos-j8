@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OneOS J8 Diagnostic</string>
+    <string name="device_info">Device information</string>
 </resources>

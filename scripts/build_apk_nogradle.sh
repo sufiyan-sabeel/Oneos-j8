@@ -29,10 +29,23 @@ BT=$ANDROID_HOME/build-tools/$BUILD_TOOLS
 AJ=$ANDROID_HOME/platforms/$PLATFORM/android.jar
 
 APP_ID=com.oneos.j8.diagnostic
-VERSION_CODE=1
-VERSION_NAME=0.1.0
-MIN_SDK=29
-TARGET_SDK=34
+
+# Read the version and SDK levels out of app/build.gradle.kts so this script and
+# Gradle can never disagree about them.
+GRADLE_FILE="$ROOT/app/build.gradle.kts"
+read_gradle() {
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$GRADLE_FILE" | head -1
+}
+VERSION_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$GRADLE_FILE" | head -1)
+VERSION_NAME=$(read_gradle versionName)
+MIN_SDK=$(sed -n 's/^[[:space:]]*minSdk[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$GRADLE_FILE" | head -1)
+TARGET_SDK=$(sed -n 's/^[[:space:]]*targetSdk[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$GRADLE_FILE" | head -1)
+
+for v in VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK; do
+    eval "val=\$$v"
+    [ -n "$val" ] || { echo "could not read $v from $GRADLE_FILE" >&2; exit 1; }
+done
+echo "version $VERSION_NAME ($VERSION_CODE), minSdk $MIN_SDK, targetSdk $TARGET_SDK" 
 
 for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$AJ"; do
     [ -e "$f" ] || { echo "missing: $f" >&2; exit 1; }

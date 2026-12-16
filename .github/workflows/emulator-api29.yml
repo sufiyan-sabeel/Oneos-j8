@@ -1,0 +1,196 @@
+name: Install test on Android 10 (API 29)
+
+# Standalone: builds the debug APK, boots an API 29 emulator, installs the APK,
+# launches it and checks that it is still running. It does not depend on the
+# build workflow, so it can be dispatched at any time, on any branch, without
+# waiting for (or being blocked by) a release build.
+#
+# The emulator boots from a cold AVD on a shared runner, so this takes roughly
+# 8-20 minutes. That is why it is not part of the push pipeline: a job that slow
+# on every commit makes the whole pipeline unreliable.
+#
+# It is an emulator, not a Galaxy J8. It proves the APK installs and launches on
+# API 29; it does not prove anything about the J8's hardware.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref to test (branch, tag or SHA). Empty = the default branch.'
+        type: string
+        required: false
+        default: ''
+      api_level:
+        description: 'Emulator API level'
+        type: string
+        required: false
+        default: '29'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-api29-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPILE_SDK: '34'
+  BUILD_TOOLS: '34.0.0'
+  GRADLE_VERSION: '8.7'
+  APK_BASENAME: 'OneOS-J8-Diagnostic'
+
+jobs:
+  install-test:
+    name: Install and launch on API ${{ inputs.api_level || '29' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+          [ -n "$SDKMANAGER" ] || { echo "::error::no sdkmanager under $SDK_ROOT"; exit 1; }
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "emulator" \
+            "platforms;android-${COMPILE_SDK}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "system-images;android-${{ inputs.api_level || '29' }};google_apis;x86"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_ROOT/emulator/emulator" -version | head -2
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Build the debug APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Enable KVM for the emulator
+        run: |
+          ls -l /dev/kvm || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || true
+
+      - name: Create the AVD
+        run: |
+          set -euo pipefail
+          API="${{ inputs.api_level || '29' }}"
+          echo no | avdmanager create avd \
+            --name "j8-api${API}" \
+            --package "system-images;android-${API};google_apis;x86" \
+            --device "pixel_2" \
+            --force
+          avdmanager list avd
+
+      - name: Boot the emulator and install
+        run: |
+          set -euo pipefail
+          API="${{ inputs.api_level || '29' }}"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK" || { echo "::error::no APK at $APK"; exit 1; }
+
+          echo "== starting emulator (API ${API})"
+          "$ANDROID_HOME/emulator/emulator" \
+            -avd "j8-api${API}" \
+            -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 2048 -cores 2 \
+            -no-metrics -accel auto \
+            > emulator.log 2>&1 &
+
+          echo "== waiting for the device"
+          adb start-server
+          timeout 300 adb wait-for-device || {
+            echo "::error::emulator never appeared on adb"; tail -50 emulator.log; exit 1; }
+
+          echo "== waiting for boot_completed"
+          deadline=$(( $(date +%s) + 900 ))
+          until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+            if [ "$(date +%s)" -gt "$deadline" ]; then
+              echo "::error::emulator did not finish booting in 15 minutes"
+              tail -80 emulator.log; adb logcat -d | tail -100 || true; exit 1
+            fi
+            sleep 5
+          done
+          echo "booted: API $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          adb shell getprop ro.product.cpu.abilist | tr -d '\r'
+
+          adb shell settings put global window_animation_scale 0 || true
+          adb shell settings put global transition_animation_scale 0 || true
+          adb shell settings put global animator_duration_scale 0 || true
+
+          echo "== installing"
+          adb install -r -g "$APK"
+          adb shell pm list packages | grep com.oneos.j8.diagnostic
+          adb shell dumpsys package com.oneos.j8.diagnostic \
+            | grep -E 'versionName|versionCode|minSdk|targetSdk' | head -8
+
+          echo "== launching"
+          adb shell am start -W -n com.oneos.j8.diagnostic/.MainActivity
+          sleep 10
+
+          pid=$(adb shell pidof com.oneos.j8.diagnostic | tr -d '\r')
+          if [ -z "$pid" ]; then
+            echo "::error::app is not running after launch"
+            adb logcat -d | tail -150
+            exit 1
+          fi
+          echo "app running with pid $pid"
+
+          echo "== resumed activity"
+          adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|topResumedActivity' || true
+
+      - name: Open the device information screen
+        run: |
+          set -euo pipefail
+          adb shell am start -W -n com.oneos.j8.diagnostic/.DeviceInfoActivity || true
+          sleep 6
+          pid=$(adb shell pidof com.oneos.j8.diagnostic | tr -d '\r')
+          test -n "$pid" || { echo "::error::app died opening the device info screen"; adb logcat -d | tail -150; exit 1; }
+          echo "device info screen opened, app still running (pid $pid)"
+
+      - name: Check for crashes in logcat
+        run: |
+          set -euo pipefail
+          adb logcat -d > logcat.txt || true
+          if grep -E "FATAL EXCEPTION|AndroidRuntime: Process: com.oneos.j8.diagnostic" logcat.txt; then
+            echo "::error::the app crashed during the test"
+            exit 1
+          fi
+          echo "no fatal exceptions for com.oneos.j8.diagnostic"
+          grep -c "com.oneos.j8.diagnostic" logcat.txt || true
+
+      - name: Capture device-side report
+        if: always()
+        run: |
+          adb shell run-as com.oneos.j8.diagnostic ls -la files 2>/dev/null || true
+          adb shell dumpsys meminfo com.oneos.j8.diagnostic 2>/dev/null | head -30 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api29-install-test-logs
+          path: |
+            logcat.txt
+            emulator.log
+          retention-days: 30
+
+      - name: Stop the emulator
+        if: always()
+        run: adb emu kill || true

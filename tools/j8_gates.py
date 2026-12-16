@@ -20,6 +20,9 @@ WARN = "WARN"
 OK = "OK"
 UNKNOWN = "UNKNOWN"
 
+# What the app shows for each verdict, so a CLI run and a screen agree.
+STATE = {OK: "VERIFIED", WARN: "CAUTION", BLOCK: "BLOCKED", UNKNOWN: "UNKNOWN"}
+
 
 @dataclass(frozen=True)
 class Gate:
@@ -297,14 +300,16 @@ def summary(rows: list[dict]) -> dict:
 def render(profile: dict, rows: list[dict]) -> str:
     width = max(len(r["gate"]) for r in rows)
     out = [f"device: {profile.get('model')} ({profile.get('codename')})", ""]
-    out.append(f"{'gate'.ljust(width)}  verdict  value")
-    out.append(f"{'-' * width}  -------  -----")
+    out.append(f"{'gate'.ljust(width)}  state      value")
+    out.append(f"{'-' * width}  ---------  -----")
     for row in rows:
-        out.append(f"{row['gate'].ljust(width)}  {row['verdict']:<7}  {row['value']}")
+        state = STATE.get(row["verdict"], row["verdict"])
+        out.append(f"{row['gate'].ljust(width)}  {state:<9}  {row['value']}")
     s = summary(rows)
     out.append("")
     out.append(
-        "counts: {OK} ok, {WARN} warn, {BLOCK} block, {UNKNOWN} unknown".format(**s["counts"])
+        "counts: {OK} verified, {WARN} caution, {BLOCK} blocked, {UNKNOWN} unknown".format(
+            **s["counts"])
     )
     out.append(f"verdict: {s['verdict']}")
     if s["structural"]:

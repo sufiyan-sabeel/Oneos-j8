@@ -2,14 +2,8 @@ package com.oneos.j8.diagnostic;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.text.SpannableString;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -19,37 +13,33 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * The whole UI, built in code: no XML layouts, no AndroidX, so the build has no
- * dependencies to break.
+ * The dashboard: a verdict, the four states explained, the gates grouped by
+ * state with their explanations, and the actions.
  */
 public class MainActivity extends Activity {
 
-    private static final int BG = 0xFF12151C;
-    private static final int CARD = 0xFF1C212B;
-    private static final int TEXT = 0xFFE8ECF3;
-    private static final int MUTED = 0xFF98A2B3;
-    private static final int PASS = 0xFF34D399;
-    private static final int WARN = 0xFFFBBF24;
-    private static final int BLOCK = 0xFFF87171;
-    private static final int UNKNOWN = 0xFF93A4C0;
-    private static final int ACCENT = 0xFF5B8DEF;
-
+    private Ui ui;
     private LinearLayout content;
     private DeviceFacts facts;
     private List<Gate> gates;
-    private String report;
+    private List<Diagnostics.Section> sections;
+    private String txt;
+    private String html;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ui = new Ui(this);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(BG);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFillViewport(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        content.setPadding(pad, pad, pad, pad);
+        int p = ui.dp(16);
+        content.setPadding(p, p, p, p);
         scroll.addView(content);
         setContentView(scroll);
         runChecks();
@@ -60,261 +50,221 @@ public class MainActivity extends Activity {
         facts = new DeviceFacts(this);
         facts.collect();
         gates = GateEngine.evaluate(facts);
-        report = ReportWriter.build(facts, gates);
-        buildUi();
-    }
+        sections = Diagnostics.all(facts);
+        txt = ReportWriter.buildTxt(facts, gates, sections);
+        html = ReportWriter.buildHtml(facts, gates, sections);
 
-    private void buildUi() {
-        addTitle();
+        addHeader();
         addBanner();
-        addSummaryCard();
-        addDeviceCard();
-        addGateCards();
+        addSummary();
+        addQuickFacts();
+        addGateList();
         addActions();
         addFooter();
     }
 
-    private void addTitle() {
-        TextView t = text("OneOS J8 Diagnostic", 24, TEXT, Typeface.BOLD);
-        content.addView(t);
-        TextView s = text(BuildConfig.VERSION_NAME + "  ·  read-only device check", 13, MUTED, Typeface.NORMAL);
-        s.setPadding(0, dp(2), 0, dp(12));
-        content.addView(s);
+    // ------------------------------------------------------------- sections
+
+    private void addHeader() {
+        content.addView(ui.title("OneOS J8 Diagnostic"));
+        TextView sub = ui.text(BuildConfig.VERSION_NAME + "  ·  read-only device check  ·  "
+                + facts.model + " / " + facts.device, 12, Ui.MUTED, Typeface.NORMAL);
+        sub.setPadding(0, ui.dp(3), 0, ui.dp(14));
+        content.addView(sub);
     }
 
     private void addBanner() {
-        LinearLayout box = card(0xFF3A2A16);
-        TextView t = text("This is a diagnostic tool, not an operating system.",
-                14, 0xFFFFD8A8, Typeface.BOLD);
-        box.addView(t);
-        TextView b = text("It reads facts from this phone and reports which OneOS "
-                + "compatibility gates pass or fail. It does not run, boot, install or "
-                + "simulate OneOS, and it does not change anything on the device.",
-                13, 0xFFE8D5BC, Typeface.NORMAL);
-        b.setPadding(0, dp(6), 0, 0);
+        LinearLayout box = ui.card(0xFF241D12, 0xFF5A4526);
+        box.addView(ui.text("A diagnostic tool, not an operating system", 14, 0xFFFFD8A8, Typeface.BOLD));
+        TextView b = ui.text("It reads facts from this phone and reports which OneOS compatibility "
+                + "gates pass or fail. It does not run, boot, install or simulate OneOS, and it changes "
+                + "nothing on the device.", 12, 0xFFE8D5BC, Typeface.NORMAL);
+        b.setPadding(0, ui.dp(6), 0, 0);
         box.addView(b);
         content.addView(box);
     }
 
-    private void addSummaryCard() {
-        LinearLayout box = card(CARD);
+    private void addSummary() {
         String verdict = GateEngine.verdict(gates);
-        TextView v = text(verdict, 20, colorForVerdict(verdict), Typeface.BOLD);
+        LinearLayout box = ui.card();
+        TextView v = ui.text(verdict, 22, ui.colorForVerdict(verdict), Typeface.BOLD);
         box.addView(v);
 
-        int pass = GateEngine.count(gates, Gate.Verdict.PASS);
-        int warn = GateEngine.count(gates, Gate.Verdict.WARN);
-        int block = GateEngine.count(gates, Gate.Verdict.BLOCK);
-        int unknown = GateEngine.count(gates, Gate.Verdict.UNKNOWN);
-        TextView counts = text(pass + " pass   " + warn + " warn   " + block + " block   "
-                + unknown + " unknown", 13, MUTED, Typeface.NORMAL);
-        counts.setPadding(0, dp(4), 0, dp(6));
-        box.addView(counts);
+        int verified = GateEngine.count(gates, Gate.State.VERIFIED);
+        int caution = GateEngine.count(gates, Gate.State.CAUTION);
+        int blocked = GateEngine.count(gates, Gate.State.BLOCKED);
+        int unknown = GateEngine.count(gates, Gate.State.UNKNOWN);
 
-        TextView why = text(explain(verdict), 13, TEXT, Typeface.NORMAL);
-        box.addView(why);
+        LinearLayout pills = new LinearLayout(this);
+        pills.setOrientation(LinearLayout.HORIZONTAL);
+        pills.setPadding(0, ui.dp(8), 0, ui.dp(8));
+        pills.addView(ui.pill(verified + " VERIFIED", Ui.OK));
+        pills.addView(spacer(6));
+        pills.addView(ui.pill(caution + " CAUTION", Ui.WARN));
+        pills.addView(spacer(6));
+        pills.addView(ui.pill(blocked + " BLOCKED", Ui.BAD));
+        pills.addView(spacer(6));
+        pills.addView(ui.pill(unknown + " UNKNOWN", Ui.UNK));
+        box.addView(pills);
+
+        box.addView(ui.text(GateEngine.verdictExplanation(gates), 12, Ui.TEXT, Typeface.NORMAL));
         content.addView(box);
+
+        // What the four states mean — the legend the brief asks for.
+        LinearLayout legend = ui.card();
+        legend.addView(ui.sectionTitle("What the states mean"));
+        legendRow(legend, "VERIFIED", Ui.OK, "measured on this device, and it passes");
+        legendRow(legend, "CAUTION", Ui.WARN, "measured, and it is a risk rather than a stop");
+        legendRow(legend, "BLOCKED", Ui.BAD, "measured, and OneOS cannot proceed past it");
+        legendRow(legend, "UNKNOWN", Ui.UNK, "not measurable without root, so nothing is claimed");
+        content.addView(legend);
     }
 
-    private String explain(String verdict) {
-        if ("NOT PORTABLE".equals(verdict)) {
-            return "At least one blocking gate failed. The OneOS runtime cannot start "
-                    + "on this device as it is configured today.";
-        }
-        if ("CONDITIONAL".equals(verdict)) {
-            return "No blocking gate failed, but some checks warned or could not be "
-                    + "read. Read those rows before trusting the result.";
-        }
-        return "Every gate passed on this device. That is a statement about the gates, "
-                + "not a promise that a guest system boots.";
+    private void legendRow(LinearLayout parent, String label, int color, String meaning) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setPadding(0, ui.dp(5), 0, ui.dp(5));
+        r.addView(ui.pill(label, color));
+        TextView t = ui.text(meaning, 12, Ui.MUTED, Typeface.NORMAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = ui.dp(10);
+        r.addView(t, lp);
+        parent.addView(r);
     }
 
-    private void addDeviceCard() {
-        LinearLayout box = card(CARD);
-        box.addView(sectionTitle("Device"));
-        row(box, "Model", facts.model);
-        row(box, "Codename", facts.device);
-        row(box, "Android", facts.release + "  (API " + facts.sdk + ")");
-        row(box, "One UI", facts.oneUi.isEmpty() ? "(unset)" : facts.oneUi);
-        row(box, "SoC", (facts.socManufacturer + " " + facts.socModel).trim().isEmpty()
-                ? (facts.boardPlatform.isEmpty() ? "unknown" : facts.boardPlatform)
-                : (facts.socManufacturer + " " + facts.socModel).trim());
-        row(box, "ABI list", facts.abilist.isEmpty() ? "unknown" : facts.abilist);
-        row(box, "ABI list 64", facts.abilist64.isEmpty() ? "(empty - 32-bit userspace)" : facts.abilist64);
-        row(box, "RAM", facts.totalMemBytes > 0
-                ? String.format(java.util.Locale.US, "%.1f GB total, %.1f GB available",
+    private void addQuickFacts() {
+        LinearLayout box = ui.card();
+        box.addView(ui.sectionTitle("At a glance"));
+        ui.row(box, "Android", facts.release + "  (API " + facts.sdk + ")");
+        ui.row(box, "One UI", facts.oneUi.isEmpty() ? "(unset)" : facts.oneUi);
+        ui.row(box, "Userspace", facts.is64BitUserspace() ? "64-bit ARM" : "32-bit ARM",
+                facts.is64BitUserspace() ? Ui.OK : Ui.BAD);
+        ui.row(box, "ABI list", facts.abilist.isEmpty() ? "unknown" : facts.abilist);
+        ui.row(box, "Kernel", facts.kernelVersion.isEmpty() ? "unknown" : facts.kernelVersion);
+        ui.row(box, "Binder contexts", facts.binderControl ? "binderfs present"
+                        : (facts.binderNodeCount < 0 ? "not visible" : "1 (no binderfs)"),
+                facts.binderControl ? Ui.OK : Ui.BAD);
+        ui.row(box, "RAM", facts.totalMemBytes > 0
+                ? String.format(Locale.US, "%.1f GB total, %.1f GB free",
                 facts.totalMemBytes / 1073741824.0, facts.availMemBytes / 1073741824.0)
                 : "unknown");
-        row(box, "Storage", facts.dataTotalBytes > 0
-                ? String.format(java.util.Locale.US, "%.1f GB free of %.1f GB",
+        ui.row(box, "Storage", facts.dataTotalBytes > 0
+                ? String.format(Locale.US, "%.1f GB free of %.1f GB",
                 facts.dataFreeBytes / 1073741824.0, facts.dataTotalBytes / 1073741824.0)
                 : "unknown");
+        ui.row(box, "Root manager", facts.rootManager == null ? "none" : facts.rootManager,
+                facts.rootManager == null ? Ui.BAD : Ui.OK);
+
+        Button info = new Button(this);
+        info.setText("Device information");
+        info.setOnClickListener(v -> startActivity(new Intent(this, DeviceInfoActivity.class)));
+        box.addView(info);
         content.addView(box);
     }
 
-    private void addGateCards() {
-        LinearLayout box = card(CARD);
-        box.addView(sectionTitle("Compatibility gates"));
-        for (Gate g : gates) {
-            LinearLayout rowBox = new LinearLayout(this);
-            rowBox.setOrientation(LinearLayout.HORIZONTAL);
-            rowBox.setPadding(0, dp(8), 0, dp(8));
+    private void addGateList() {
+        LinearLayout box = ui.card();
+        box.addView(ui.sectionTitle("Compatibility gates"));
+        box.addView(ui.text(GateEngine.count(gates, Gate.State.BLOCKED)
+                + " of " + gates.size() + " gates block this device. Tap a gate for why it matters.",
+                12, Ui.MUTED, Typeface.NORMAL));
 
-            TextView badge = text(g.verdict.label, 11, colorFor(g.verdict), Typeface.BOLD);
-            badge.setGravity(Gravity.CENTER);
-            badge.setBackgroundColor(0x22FFFFFF);
-            badge.setPadding(dp(6), dp(3), dp(6), dp(3));
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            bp.rightMargin = dp(10);
-            bp.topMargin = dp(2);
-            rowBox.addView(badge, bp);
+        for (final Gate g : gates) {
+            final LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(0, ui.dp(10), 0, ui.dp(10));
 
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(text(g.area, 14, TEXT, Typeface.BOLD));
-            TextView req = text(g.requirement, 12, MUTED, Typeface.NORMAL);
-            req.setPadding(0, dp(2), 0, 0);
-            col.addView(req);
-            TextView det = text(g.detail + "  [" + g.value + "]", 12,
-                    colorFor(g.verdict), Typeface.NORMAL);
-            det.setPadding(0, dp(3), 0, 0);
-            col.addView(det);
-            rowBox.addView(col, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.addView(ui.pill(g.state.label, ui.colorFor(g.state)));
+            TextView area = ui.text(g.area, 14, Ui.TEXT, Typeface.BOLD);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            alp.leftMargin = ui.dp(10);
+            head.addView(area, alp);
+            item.addView(head);
 
-            box.addView(rowBox);
-            View divider = new View(this);
-            divider.setBackgroundColor(0x14FFFFFF);
-            box.addView(divider, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+            TextView det = ui.text(g.detail + "  [" + g.value + "]", 12,
+                    ui.colorFor(g.state), Typeface.NORMAL);
+            det.setPadding(0, ui.dp(4), 0, 0);
+            item.addView(det);
+
+            final TextView why = ui.text(g.explanation, 12, Ui.MUTED, Typeface.NORMAL);
+            why.setPadding(0, ui.dp(6), 0, 0);
+            why.setVisibility(View.GONE);
+            item.addView(why);
+
+            item.setOnClickListener(v ->
+                    why.setVisibility(why.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+
+            box.addView(item);
+            box.addView(ui.divider());
         }
         content.addView(box);
     }
 
     private void addActions() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(4), 0, dp(4));
+        LinearLayout box = ui.card();
+        box.addView(ui.sectionTitle("Reports and actions"));
 
         Button again = new Button(this);
         again.setText("Run checks again");
         again.setOnClickListener(v -> runChecks());
         box.addView(again);
 
-        Button export = new Button(this);
-        export.setText("Export report");
-        export.setOnClickListener(v -> exportReport());
-        box.addView(export);
+        Button txtBtn = new Button(this);
+        txtBtn.setText("Export report as TXT");
+        txtBtn.setOnClickListener(v -> export("txt", txt));
+        box.addView(txtBtn);
+
+        Button htmlBtn = new Button(this);
+        htmlBtn.setText("Export report as HTML");
+        htmlBtn.setOnClickListener(v -> export("html", html));
+        box.addView(htmlBtn);
 
         Button share = new Button(this);
         share.setText("Share report as text");
-        share.setOnClickListener(v -> shareReport());
+        share.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, "OneOS J8 Diagnostic report");
+            i.putExtra(Intent.EXTRA_TEXT, txt);
+            startActivity(Intent.createChooser(i, "Share report"));
+        });
         box.addView(share);
 
-        TextView hint = text("Reports are written to: " + ReportWriter.storageDir(this),
-                11, MUTED, Typeface.NORMAL);
-        hint.setPadding(0, dp(6), 0, 0);
+        TextView hint = ui.text("Reports are written to:\n" + ReportWriter.storageDir(this),
+                11, Ui.MUTED, Typeface.NORMAL);
+        hint.setPadding(0, ui.dp(8), 0, 0);
         box.addView(hint);
         content.addView(box);
     }
 
-    private void addFooter() {
-        TextView f = text("Read-only: this app sets no property, mounts nothing, starts no "
-                + "service and requests no root. Some facts are hidden from unprivileged apps, "
-                + "so 'not visible' means exactly that.", 11, MUTED, Typeface.NORMAL);
-        f.setPadding(0, dp(10), 0, dp(20));
-        content.addView(f);
-    }
-
-    private void exportReport() {
+    private void export(String ext, String body) {
         try {
-            File out = ReportWriter.write(this, report);
+            File out = ReportWriter.write(this, body, ext);
             Toast.makeText(this, "Saved " + out.getName(), Toast.LENGTH_LONG).show();
-            TextView t = text("Saved to " + out.getAbsolutePath(), 12, PASS, Typeface.NORMAL);
-            t.setPadding(0, dp(8), 0, 0);
+            TextView t = ui.text("Saved to " + out.getAbsolutePath(), 11, Ui.OK, Typeface.NORMAL);
+            t.setPadding(0, ui.dp(8), 0, 0);
             content.addView(t);
         } catch (Exception e) {
             Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
-    private void shareReport() {
-        Intent i = new Intent(Intent.ACTION_SEND);
-        i.setType("text/plain");
-        i.putExtra(Intent.EXTRA_SUBJECT, "OneOS J8 Diagnostic report");
-        i.putExtra(Intent.EXTRA_TEXT, report);
-        startActivity(Intent.createChooser(i, "Share report"));
+    private void addFooter() {
+        TextView f = ui.text("Read-only: this app sets no property, mounts nothing, starts no service "
+                + "and requests no root. Some facts are hidden from unprivileged apps, so 'not visible' "
+                + "means exactly that.", 11, Ui.MUTED, Typeface.NORMAL);
+        f.setPadding(0, ui.dp(8), 0, ui.dp(24));
+        content.addView(f);
     }
 
-    // ---------------------------------------------------------------- views
-
-    private TextView text(String s, int sp, int color, int style) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        t.setTextColor(color);
-        t.setTypeface(Typeface.create("sans-serif", style));
-        return t;
-    }
-
-    private TextView sectionTitle(String s) {
-        TextView t = text(s, 12, ACCENT, Typeface.BOLD);
-        t.setAllCaps(true);
-        t.setPadding(0, 0, 0, dp(8));
-        return t;
-    }
-
-    private void row(LinearLayout parent, String key, String value) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setPadding(0, dp(3), 0, dp(3));
-        TextView k = text(key, 12, MUTED, Typeface.NORMAL);
-        k.setWidth(dp(110));
-        r.addView(k);
-        TextView v = text(value, 12, TEXT, Typeface.NORMAL);
-        r.addView(v, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        parent.addView(r);
-    }
-
-    private LinearLayout card(int color) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(color);
-        int p = dp(14);
-        box.setPadding(p, p, p, p);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
-        box.setLayoutParams(lp);
-        return box;
-    }
-
-    private int colorFor(Gate.Verdict v) {
-        if (v == Gate.Verdict.PASS) {
-            return PASS;
-        }
-        if (v == Gate.Verdict.WARN) {
-            return WARN;
-        }
-        if (v == Gate.Verdict.BLOCK) {
-            return BLOCK;
-        }
-        return UNKNOWN;
-    }
-
-    private int colorForVerdict(String verdict) {
-        if ("NOT PORTABLE".equals(verdict)) {
-            return BLOCK;
-        }
-        if ("CONDITIONAL".equals(verdict)) {
-            return WARN;
-        }
-        return PASS;
-    }
-
-    private int dp(int v) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
-                getResources().getDisplayMetrics());
+    private View spacer(int dp) {
+        View v = new View(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp, 1);
+        v.setLayoutParams(lp);
+        return v;
     }
 }

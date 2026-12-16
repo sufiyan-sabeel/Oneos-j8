@@ -3,7 +3,7 @@
 [![Build OneOS J8 Diagnostic APK](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build-j8-apk.yml/badge.svg)](https://github.com/sufiyan-sabeel/Oneos-j8/actions/workflows/build-j8-apk.yml)
 [![Latest release](https://img.shields.io/github/v/release/sufiyan-sabeel/Oneos-j8?label=release)](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest)
 
-## Download
+## Download (v0.2.0)
 
 **[OneOS-J8-Diagnostic-debug.apk](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/OneOS-J8-Diagnostic-debug.apk)** ·
 [SHA-256](https://github.com/sufiyan-sabeel/Oneos-j8/releases/latest/download/SHA256SUMS.txt) ·
@@ -144,7 +144,12 @@ step that would need privilege is documented and left for you to approve.
 ## The Android app
 
 `app/` is a read-only diagnostic for the J8 that reports the same 14 gates as
-`tools/j8_gates.py`, in a UI, with a text report you can export or share.
+`tools/j8_gates.py`, in a UI, with TXT and HTML reports you can export or share.
+Every gate explains itself; the ARM, binder and kernel diagnostics have their own
+screen; and the four states (VERIFIED / CAUTION / BLOCKED / UNKNOWN) are counted
+and defined on the dashboard.
+
+`CHANGELOG.md` lists what each release added.
 
 It is **not** OneOS and does not run, boot, download or simulate any guest
 system. CI builds it, verifies its signature, package id, `minSdk`, `targetSdk`

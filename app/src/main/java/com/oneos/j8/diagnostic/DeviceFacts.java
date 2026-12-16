@@ -8,12 +8,14 @@ import android.os.StatFs;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileReader;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -21,24 +23,28 @@ import java.util.concurrent.TimeUnit;
  * Reads the device facts the gate engine needs.
  *
  * <p>Everything here is read-only and works without root. Where a fact is not
- * obtainable unprivileged, the field stays null and the caller reports UNKNOWN
- * rather than guessing.
+ * obtainable unprivileged, the field stays null or zero and the caller reports
+ * UNKNOWN rather than guessing.
  */
 public final class DeviceFacts {
 
-    private static final long TIMEOUT_MS = 2000;
+    private static final long TIMEOUT_MS = 2500;
 
+    // Identity
     public String model;
     public String device;
     public String brand;
     public String manufacturer;
     public String buildId;
     public String fingerprint;
+    public String hardware;
     public int sdk;
     public String release;
     public String oneUi;
     public String securityPatch;
+    public String firstApiLevel;
 
+    // SoC / ABI
     public String boardPlatform;
     public String socModel;
     public String socManufacturer;
@@ -47,29 +53,54 @@ public final class DeviceFacts {
     public String abilist64;
     public String abilist32;
 
+    // Memory / storage
     public long totalMemBytes;
     public long availMemBytes;
+    public boolean lowRamDevice;
     public long dataTotalBytes;
     public long dataFreeBytes;
 
+    // Binaries and directories
     public boolean systemLib64;
     public boolean systemLib;
     public boolean appProcess64;
     public boolean appProcess32;
     public boolean dex2oat64;
     public boolean vendorLib64;
-    public boolean vndkPropPresent;
+    public String vndkVersion;
+    public String systemRootImage;
 
+    // Binder
     public int binderNodeCount = -1;
+    public List<String> binderNodes = new ArrayList<>();
     public boolean binderControl;
-    public boolean kvm;
-    public boolean mountNs;
-    public boolean selinuxEnforcing;
+    public boolean binderDeviceExists;
+    public boolean hwbinderExists;
+    public boolean vndbinderExists;
 
+    // Kernel
+    public String kernelVersion = "";
+    public int kernelMajor = -1;
+    public int kernelMinor = -1;
+    public boolean mountNs;
+    public boolean pidNs;
+    public boolean kvm;
+    public boolean loopControl;
+    public boolean cgroupV2;
+    public boolean procConfigGz;
+    public boolean selinuxEnforcing;
+    public String selinuxMode = "";
+
+    // Root
     public boolean suPresent;
     public String rootManager;
 
+    // CPU
     public List<String> cpuFeatures = new ArrayList<>();
+    public List<String> cpuParts = new ArrayList<>();
+    public String cpuArchitecture = "";
+    public int cpuCores;
+
     public Map<String, String> props = new LinkedHashMap<>();
 
     private final Context context;
@@ -85,15 +116,19 @@ public final class DeviceFacts {
         manufacturer = safe(Build.MANUFACTURER);
         buildId = safe(Build.ID);
         fingerprint = safe(Build.FINGERPRINT);
+        hardware = safe(Build.HARDWARE);
         sdk = Build.VERSION.SDK_INT;
         release = safe(Build.VERSION.RELEASE);
 
-        for (String p : new String[]{
+        String[] wanted = {
                 "ro.product.model", "ro.product.device", "ro.build.version.oneui",
                 "ro.build.version.security_patch", "ro.board.platform", "ro.soc.model",
                 "ro.soc.manufacturer", "ro.product.cpu.abi", "ro.product.cpu.abilist",
                 "ro.product.cpu.abilist64", "ro.product.cpu.abilist32", "ro.vndk.version",
-                "ro.treble.enabled", "ro.vendor.api_level", "ro.build.system_root_image"}) {
+                "ro.treble.enabled", "ro.vendor.api_level", "ro.build.system_root_image",
+                "ro.product.first_api_level", "ro.build.version.sdk",
+        };
+        for (String p : wanted) {
             props.put(p, getprop(p));
         }
         oneUi = props.get("ro.build.version.oneui");
@@ -105,7 +140,9 @@ public final class DeviceFacts {
         abilist = props.get("ro.product.cpu.abilist");
         abilist64 = props.get("ro.product.cpu.abilist64");
         abilist32 = props.get("ro.product.cpu.abilist32");
-        vndkPropPresent = notEmpty(props.get("ro.vndk.version"));
+        vndkVersion = props.get("ro.vndk.version");
+        systemRootImage = props.get("ro.build.system_root_image");
+        firstApiLevel = props.get("ro.product.first_api_level");
 
         systemLib64 = exists("/system/lib64");
         systemLib = exists("/system/lib");
@@ -113,26 +150,42 @@ public final class DeviceFacts {
         appProcess32 = exists("/system/bin/app_process32");
         dex2oat64 = exists("/system/bin/dex2oat64");
         vendorLib64 = exists("/vendor/lib64");
-        kvm = exists("/dev/kvm");
-        mountNs = exists("/proc/self/ns/mnt");
 
-        String[] dev = new File("/dev").list();
-        if (dev != null) {
-            int n = 0;
-            for (String d : dev) {
-                if (d.startsWith("binder")) {
-                    n++;
-                }
-            }
-            binderNodeCount = n;
-        }
+        kvm = exists("/dev/kvm");
+        loopControl = exists("/dev/loop-control");
+        mountNs = exists("/proc/self/ns/mnt");
+        pidNs = exists("/proc/self/ns/pid");
+        cgroupV2 = exists("/sys/fs/cgroup/cgroup.controllers");
+        procConfigGz = exists("/proc/config.gz");
+
+        binderDeviceExists = exists("/dev/binder");
+        hwbinderExists = exists("/dev/hwbinder");
+        vndbinderExists = exists("/dev/vndbinder");
         binderControl = exists("/dev/binderfs/binder-control");
+        readBinderNodes();
 
         collectMemory();
         collectStorage();
-        collectCpuFeatures();
+        collectKernel();
+        collectCpu();
         collectRoot();
         collectSelinux();
+    }
+
+    private void readBinderNodes() {
+        String[] dev = new File("/dev").list();
+        binderNodes = new ArrayList<>();
+        if (dev == null) {
+            binderNodeCount = -1;
+            return;
+        }
+        for (String d : dev) {
+            if (d.startsWith("binder")) {
+                binderNodes.add(d);
+            }
+        }
+        java.util.Collections.sort(binderNodes);
+        binderNodeCount = binderNodes.size();
     }
 
     private void collectMemory() {
@@ -143,15 +196,14 @@ public final class DeviceFacts {
                 am.getMemoryInfo(info);
                 totalMemBytes = info.totalMem;
                 availMemBytes = info.availMem;
+                lowRamDevice = am.isLowRamDevice();
             }
         } catch (Throwable ignored) {
             totalMemBytes = 0;
             availMemBytes = 0;
         }
         if (totalMemBytes == 0) {
-            // Fall back to /proc/meminfo, which is readable by apps.
-            String kb = readFirstLineMatching("/proc/meminfo", "MemTotal:");
-            totalMemBytes = parseKb(kb) * 1024L;
+            totalMemBytes = parseKb(readFirstLineMatching("/proc/meminfo", "MemTotal:")) * 1024L;
         }
     }
 
@@ -166,20 +218,68 @@ public final class DeviceFacts {
         }
     }
 
-    private void collectCpuFeatures() {
+    private void collectKernel() {
+        kernelVersion = safe(System.getProperty("os.version"));
+        if (kernelVersion.isEmpty()) {
+            String v = exec("/system/bin/uname", "-r");
+            kernelVersion = v == null ? "" : v.trim();
+        }
+        int[] mm = parseKernel(kernelVersion);
+        kernelMajor = mm[0];
+        kernelMinor = mm[1];
+    }
+
+    /** "3.18.124-19072876" -> {3, 18}. Returns {-1, -1} when unparseable. */
+    static int[] parseKernel(String version) {
+        if (version == null) {
+            return new int[]{-1, -1};
+        }
+        String[] parts = version.trim().split("\\.");
+        try {
+            int major = Integer.parseInt(digitsOnly(parts[0]));
+            int minor = parts.length > 1 ? Integer.parseInt(digitsOnly(parts[1])) : 0;
+            return new int[]{major, minor};
+        } catch (RuntimeException e) {
+            return new int[]{-1, -1};
+        }
+    }
+
+    private static String digitsOnly(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                sb.append(c);
+            } else if (sb.length() > 0) {
+                break;
+            }
+        }
+        return sb.length() == 0 ? "0" : sb.toString();
+    }
+
+    private void collectCpu() {
+        cpuCores = Runtime.getRuntime().availableProcessors();
         try (BufferedReader r = new BufferedReader(new FileReader("/proc/cpuinfo"))) {
             String line;
             while ((line = r.readLine()) != null) {
-                if (line.toLowerCase().startsWith("features")) {
-                    int i = line.indexOf(':');
-                    if (i > 0) {
-                        cpuFeatures = new ArrayList<>(Arrays.asList(line.substring(i + 1).trim().split("\\s+")));
+                String lower = line.toLowerCase(Locale.ROOT);
+                int i = line.indexOf(':');
+                if (i < 0) {
+                    continue;
+                }
+                String value = line.substring(i + 1).trim();
+                if (lower.startsWith("features")) {
+                    cpuFeatures = new ArrayList<>(Arrays.asList(value.split("\\s+")));
+                } else if (lower.startsWith("cpu part")) {
+                    if (!cpuParts.contains(value)) {
+                        cpuParts.add(value);
                     }
-                    break;
+                } else if (lower.startsWith("cpu architecture")) {
+                    cpuArchitecture = value;
                 }
             }
         } catch (Throwable ignored) {
-            cpuFeatures = new ArrayList<>();
+            // unreadable: fields stay empty
         }
     }
 
@@ -194,13 +294,23 @@ public final class DeviceFacts {
         } else {
             rootManager = null;
         }
-        // Presence of a root manager's directory is not proof of working root;
-        // the report says which one was seen and never claims `su` works.
     }
 
     private void collectSelinux() {
         String e = exec("/system/bin/getenforce");
-        selinuxEnforcing = e != null && e.trim().equalsIgnoreCase("enforcing");
+        if (e != null && !e.trim().isEmpty()) {
+            selinuxMode = e.trim();
+            selinuxEnforcing = selinuxMode.equalsIgnoreCase("enforcing");
+            return;
+        }
+        // Fallback: /sys/fs/selinux/enforce, usually root-only.
+        String v = readFirstLineMatching("/sys/fs/selinux/enforce", "0");
+        if (v != null) {
+            selinuxEnforcing = v.trim().equals("1");
+            selinuxMode = selinuxEnforcing ? "Enforcing" : "Permissive";
+        } else {
+            selinuxMode = "";
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -213,13 +323,13 @@ public final class DeviceFacts {
         }
     }
 
-    /** Reads one property. Returns "" when the property is unset or unreadable. */
+    /** Reads one property. Returns "" when unset or unreadable. */
     public static String getprop(String name) {
         String v = exec("/system/bin/getprop", name);
         return v == null ? "" : v.trim();
     }
 
-    /** Runs a fixed command with no shell, no arguments from the UI. */
+    /** Runs a fixed command with no shell and no arguments from the UI. */
     public static String exec(String... cmd) {
         Process p = null;
         try {
@@ -244,6 +354,46 @@ public final class DeviceFacts {
         }
     }
 
+    /**
+     * Reads the ELF class and machine type of a binary, which answers the
+     * bitness question for a file rather than for a property.
+     *
+     * @return a description, or null when the file cannot be read
+     */
+    public static String elfClass(String path) {
+        File f = new File(path);
+        if (!f.isFile()) {
+            return null;
+        }
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] h = new byte[20];
+            int n = in.read(h);
+            if (n < 20 || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') {
+                return null;
+            }
+            int eiClass = h[4] & 0xff;          // 1 = 32-bit, 2 = 64-bit
+            boolean little = (h[5] & 0xff) == 1;
+            int machine = little
+                    ? (h[18] & 0xff) | ((h[19] & 0xff) << 8)
+                    : ((h[18] & 0xff) << 8) | (h[19] & 0xff);
+            String bits = eiClass == 1 ? "32-bit" : eiClass == 2 ? "64-bit" : "class " + eiClass;
+            String arch;
+            switch (machine) {
+                case 40:
+                    arch = "ARM (EM_ARM)";
+                    break;
+                case 183:
+                    arch = "AArch64 (EM_AARCH64)";
+                    break;
+                default:
+                    arch = "e_machine " + machine;
+            }
+            return bits + " " + arch;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static String readFirstLineMatching(String path, String prefix) {
         try (BufferedReader r = new BufferedReader(new FileReader(path))) {
             String line;
@@ -253,7 +403,7 @@ public final class DeviceFacts {
                 }
             }
         } catch (Throwable ignored) {
-            // unreadable: caller falls back to zero
+            // unreadable
         }
         return null;
     }
@@ -273,11 +423,11 @@ public final class DeviceFacts {
         }
     }
 
-    private static boolean notEmpty(String s) {
-        return s != null && !s.trim().isEmpty();
+    public static String safe(String s) {
+        return s == null ? "" : s;
     }
 
-    private static String safe(String s) {
-        return s == null ? "" : s;
+    public boolean is64BitUserspace() {
+        return abilist64 != null && abilist64.contains("arm64");
     }
 }

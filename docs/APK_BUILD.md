@@ -84,12 +84,51 @@ an emulator, not a J8, and the report says so.
 
 - **Debug**: signed automatically with the standard Android debug key. Verifiable
   and installable; not for distribution.
-- **Release**: signed only if the repository defines
-  `ONEOS_KEYSTORE_BASE64`, `ONEOS_KEYSTORE_PASSWORD`, `ONEOS_KEY_ALIAS` and
-  `ONEOS_KEY_PASSWORD`. Without them the release APK is published as
-  `-unsigned` rather than being silently mislabelled.
+- **Release**: signed only if the repository defines the four secrets below.
+  Without them the release APK is published as `-unsigned` rather than being
+  silently mislabelled.
 - No keystore or secret is committed. `.gitignore` excludes `*.jks` and
   `*.keystore`.
+
+### Setting up production signing (four commands, once)
+
+Create a keystore outside the repository, then store it base64-encoded as a
+secret. Keep an offline copy: losing it means future updates cannot be installed
+over the app.
+
+```sh
+keytool -genkeypair -v -keystore oneos-release.jks \
+  -alias oneos -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=OneOS J8 Diagnostic, O=OneOS, C=IN"
+
+base64 -w0 oneos-release.jks > oneos-release.jks.b64
+
+gh secret set ONEOS_KEYSTORE_BASE64  --repo <owner>/<repo> < oneos-release.jks.b64
+gh secret set ONEOS_KEYSTORE_PASSWORD --repo <owner>/<repo>   # prompts
+gh secret set ONEOS_KEY_ALIAS         --repo <owner>/<repo>   # prompts: oneos
+gh secret set ONEOS_KEY_PASSWORD      --repo <owner>/<repo>   # prompts
+
+rm oneos-release.jks.b64          # the secret now holds it
+```
+
+Then tag a release. The workflow writes the keystore to the runner's temp
+directory for the length of one step, signs, verifies, and discards it:
+
+```sh
+git tag -a v0.2.1 -m "OneOS J8 Diagnostic 0.2.1"
+git push origin v0.2.1
+```
+
+The release then carries `OneOS-J8-Diagnostic-release.apk` instead of the
+`-unsigned` variant, and the release notes say which key signed it.
+
+### Verifying a published APK yourself
+
+```sh
+apksigner verify --print-certs OneOS-J8-Diagnostic-debug.apk
+aapt2 dump badging OneOS-J8-Diagnostic-debug.apk | head -3
+sha256sum -c SHA256SUMS.txt
+```
 
 ## Reproducibility
 
